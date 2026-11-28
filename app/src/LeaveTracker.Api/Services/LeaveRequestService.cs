@@ -61,11 +61,12 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
                 "employeeId", "You can only ask for leave for yourself.", RuleKind.Forbidden);
         }
 
-        return AddAsync(input, ct);
+        return AddAsync(input, ct: ct);
     }
 
     /// <summary>Records a new request. It always starts as Pending with no decision.</summary>
-    public async Task<LeaveRequest> AddAsync(NewLeaveRequest input, CancellationToken ct = default)
+    /// <param name="today">The day the rules treat as today. Defaults to the clock's local date. The demo seeder passes its seed day.</param>
+    public async Task<LeaveRequest> AddAsync(NewLeaveRequest input, DateOnly? today = null, CancellationToken ct = default)
     {
         var errors = new RuleErrors();
 

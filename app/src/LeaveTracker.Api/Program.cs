@@ -22,7 +22,8 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LeaveDbContext>();
     await db.Database.EnsureCreatedAsync();
-    await DemoSeeder.SeedAsync(db);
+    var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+    await DemoSeeder.SeedAsync(db, clock.GetUtcNow().UtcDateTime);
 }
 
 // Frontend (LT-003): "/" serves wwwroot/index.html; css/ and js/ are static files.

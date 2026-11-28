@@ -65,7 +65,8 @@ public class DecisionApiTests
         Assert.Equal("Maya Manager", body.GetProperty("decidedByName").GetString());
         var decidedAt = body.GetProperty("decidedAtUtc").GetString()!;
         Assert.EndsWith("Z", decidedAt);
-        Assert.True(DateTime.UtcNow - DateTime.Parse(decidedAt).ToUniversalTime() < TimeSpan.FromMinutes(5));
+        // LT-005: the host clock is fixed, so the decision time is exactly the clock's "now" (stricter than a time window).
+        Assert.Equal(factory.Clock.UtcNow.UtcDateTime, DateTime.Parse(decidedAt, null, System.Globalization.DateTimeStyles.RoundtripKind));
         if (comment is null)
         {
             Assert.Equal(JsonValueKind.Null, body.GetProperty("decisionComment").ValueKind);

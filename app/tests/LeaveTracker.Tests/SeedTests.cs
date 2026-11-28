@@ -114,4 +114,44 @@ public class SeedTests
             Assert.True(r.DecidedAtUtc <= now);
         });
     }
+
+    // LT-005 AC11: the demo data loads on any day of the week, and every example request follows the leave rules on its seed day.
+    [Theory]
+    [InlineData(2026, 11, 2)]  // Monday
+    [InlineData(2026, 11, 3)]
+    [InlineData(2026, 11, 4)]
+    [InlineData(2026, 11, 5)]
+    [InlineData(2026, 11, 6)]
+    [InlineData(2026, 11, 7)]  // Saturday
+    [InlineData(2026, 11, 8)]  // Sunday
+    public async Task Seed_succeeds_on_every_day_of_the_week(int year, int month, int day)
+    {
+        using var testDb = new TestDb();
+        var now = new DateTime(year, month, day, 12, 0, 0, DateTimeKind.Utc);
+        var today = DateOnly.FromDateTime(now);
+        await using (var db = testDb.CreateContext())
+        {
+            await DemoSeeder.SeedAsync(db, now);
+        }
+
+        await using var check = testDb.CreateContext();
+        var requests = await check.LeaveRequests.ToListAsync();
+        Assert.Equal(4, requests.Count);
+        Assert.All(requests, r =>
+        {
+            var earliest = r.Type == LeaveType.Sick ? today.AddDays(-7) : today;
+            Assert.True(r.FirstDay >= earliest, $"{r.FirstDay} starts too early for {r.Type} on {today}.");
+            Assert.InRange(LeaveRequestService.DaysCovered(r.FirstDay, r.LastDay), 1, 10);
+            var days = Enumerable.Range(0, LeaveRequestService.DaysCovered(r.FirstDay, r.LastDay)).Select(i => r.FirstDay.AddDays(i));
+            Assert.Contains(days, d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+        });
+        Assert.All(requests.Where(r => r.Status != LeaveStatus.Rejected).GroupBy(r => r.EmployeeId), mine =>
+        {
+            var list = mine.OrderBy(r => r.FirstDay).ToList();
+            for (var i = 1; i < list.Count; i++)
+            {
+                Assert.True(list[i].FirstDay > list[i - 1].LastDay, "Seeded requests of one person overlap.");
+            }
+        });
+    }
 }
