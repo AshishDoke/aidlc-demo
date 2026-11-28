@@ -178,6 +178,9 @@ function decideButton(word, className, request, row, approve) {
 }
 
 function openDecision(request, row, approve, opener) {
+  if (sending) {
+    return; // a decision is being sent: keep its panel so its result is shown (LT-004 review finding 1, LT-005 AC12)
+  }
   closePanel(false);
 
   const fragment = decisionTemplate.content.cloneNode(true);
