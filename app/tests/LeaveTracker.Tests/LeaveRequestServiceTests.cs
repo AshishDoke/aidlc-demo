@@ -316,4 +316,20 @@ public class LeaveRequestServiceTests : IDisposable
             new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _managerId, true, new string('x', 501), DateTime.UtcNow));
         Assert.Contains("500 characters", ex.Errors["comment"].Single());
     }
+
+    // LT-005 AC2: the rules use the "today" passed in (the seeder's seed day), and sick leave may start exactly 7 days back, not 8.
+    [Fact]
+    public async Task Rules_use_the_given_today_for_the_sick_grace_period()
+    {
+        var today = new DateOnly(2027, 1, 13); // a Wednesday, long after the test clock's date
+        await using var db = _testDb.CreateContext();
+        var service = new LeaveRequestService(db, _clock);
+
+        var sevenBack = await service.AddAsync(new NewLeaveRequest(_reportId, today.AddDays(-7), today.AddDays(-7), LeaveType.Sick, null), today);
+        Assert.Equal(LeaveStatus.Pending, sevenBack.Status);
+
+        var ex = await Assert.ThrowsAsync<RuleViolationException>(() =>
+            service.AddAsync(new NewLeaveRequest(_managerId, today.AddDays(-8), today.AddDays(-8), LeaveType.Sick, null), today));
+        Assert.Contains("is 8 days ago", ex.Errors["firstDay"].Single());
+    }
 }
