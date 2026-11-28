@@ -209,4 +209,87 @@ public class LeaveRulesApiTests
         Assert.Contains(messages, m => m.StartsWith("Leave can't start in the past"));
         Assert.Contains(messages, m => m.StartsWith("A request that falls only on a weekend isn't allowed"));
     }
+
+    private static async Task<int> CreatedIdAsync(TestAppFactory factory, string email, string firstDay, string lastDay)
+    {
+        var (status, body) = await AskAsync(factory, email, firstDay, lastDay);
+        Assert.Equal(HttpStatusCode.Created, status);
+        return body.GetProperty("id").GetInt32();
+    }
+
+    private static async Task DecideAsync(TestAppFactory factory, int requestId, bool approve)
+    {
+        using var maya = factory.CreateClientAs(await factory.EmployeeIdAsync("maya.manager@example.com"));
+        var response = approve
+            ? await maya.PostAsJsonAsync($"/api/leave-requests/{requestId}/approve", new { comment = (string?)null })
+            : await maya.PostAsJsonAsync($"/api/leave-requests/{requestId}/reject", new { reason = "Release week" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // AC5: sharing even one day with a pending or approved request is refused; the next free day is fine.
+    [Theory]
+    [InlineData(false, "pending")]
+    [InlineData(true, "approved")]
+    public async Task Overlapping_requests_are_refused(bool approveExisting, string state)
+    {
+        using var factory = NewHost();
+        var existing = await CreatedIdAsync(factory, Alex, "2026-12-14", "2026-12-16");
+        if (approveExisting)
+        {
+            await DecideAsync(factory, existing, approve: true);
+        }
+        var before = await RequestCountAsync(factory, Alex);
+
+        foreach (var (first, last) in new[] { ("2026-12-16", "2026-12-18"), ("2026-12-11", "2026-12-14"), ("2026-12-15", "2026-12-15"), ("2026-12-11", "2026-12-18") })
+        {
+            var result = await AskAsync(factory, Alex, first, last);
+            await AssertRefusedAsync(factory, Alex, result, before);
+            Assert.Equal(
+                $"This request overlaps your {state} request for 2026-12-14 to 2026-12-16. Requests can't overlap unless the earlier one was rejected.",
+                Assert.Single(Errors(result.Body, "dates")));
+        }
+
+        // The days right before and after don't overlap.
+        Assert.Equal(HttpStatusCode.Created, (await AskAsync(factory, Alex, "2026-12-17", "2026-12-18")).Status);
+        Assert.Equal(HttpStatusCode.Created, (await AskAsync(factory, Alex, "2026-12-11", "2026-12-13")).Status);
+    }
+
+    // AC6: a rejected request never blocks the same days.
+    [Fact]
+    public async Task Rejected_request_does_not_block_the_same_days()
+    {
+        using var factory = NewHost();
+        var existing = await CreatedIdAsync(factory, Alex, "2026-12-14", "2026-12-16");
+        await DecideAsync(factory, existing, approve: false);
+
+        var again = await AskAsync(factory, Alex, "2026-12-14", "2026-12-16");
+
+        Assert.Equal(HttpStatusCode.Created, again.Status);
+    }
+
+    // AC7: overlaps only count between requests of the same person.
+    [Fact]
+    public async Task Overlap_only_counts_for_the_same_person()
+    {
+        using var factory = NewHost();
+        await CreatedIdAsync(factory, Priya, "2026-12-14", "2026-12-16");
+
+        var alex = await AskAsync(factory, Alex, "2026-12-14", "2026-12-16");
+
+        Assert.Equal(HttpStatusCode.Created, alex.Status);
+    }
+
+    // AC10: the overlap message is on "dates", which the employee page has no field for, so it is shown in the summary next to the form.
+    [Fact]
+    public async Task Overlap_message_goes_to_the_form_summary_on_the_employee_page()
+    {
+        using var factory = NewHost();
+        using var client = factory.CreateClient();
+
+        var js = await client.GetStringAsync("/js/employee.js");
+
+        Assert.DoesNotContain("dates:", js);
+        Assert.Contains("otherMessages.push(text)", js);
+        Assert.Contains("setText(formErrors, summary)", js);
+    }
 }

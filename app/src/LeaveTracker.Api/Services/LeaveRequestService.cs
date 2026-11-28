@@ -112,6 +112,7 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         }
 
         CheckHrRules(input, today ?? Today(), errors);
+        await CheckOverlapAsync(input, errors, ct);
 
         errors.ThrowIfAny();
 
@@ -166,6 +167,36 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         {
             var which = days == 1 ? $"{first:yyyy-MM-dd} is a {first.DayOfWeek}." : $"{first:yyyy-MM-dd} to {last:yyyy-MM-dd} is a Saturday and Sunday.";
             errors.Add("firstDay", $"A request that falls only on a weekend isn't allowed. {which}");
+        }
+    }
+
+    /// <summary>
+    /// LT-005 rule 4: a new request may not share any day (both ends included) with the same person's pending or approved request.
+    /// Rejected requests never block. Reported on the "dates" field, which the employee page shows in the summary next to the form.
+    /// </summary>
+    private async Task CheckOverlapAsync(NewLeaveRequest input, RuleErrors errors, CancellationToken ct)
+    {
+        if (input.FirstDay is not { } first || input.LastDay is not { } last || last < first)
+        {
+            return;
+        }
+
+        var clash = await db.LeaveRequests.AsNoTracking()
+            .Where(r => r.EmployeeId == input.EmployeeId
+                        && r.Status != LeaveStatus.Rejected
+                        && r.FirstDay <= last
+                        && r.LastDay >= first)
+            .OrderBy(r => r.FirstDay)
+            .ThenBy(r => r.Id)
+            .Select(r => new { r.FirstDay, r.LastDay, r.Status })
+            .FirstOrDefaultAsync(ct);
+
+        if (clash is not null)
+        {
+            errors.Add(
+                "dates",
+                $"This request overlaps your {clash.Status.ToString().ToLowerInvariant()} request for " +
+                $"{clash.FirstDay:yyyy-MM-dd} to {clash.LastDay:yyyy-MM-dd}. Requests can't overlap unless the earlier one was rejected.");
         }
     }
 
