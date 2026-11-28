@@ -9,6 +9,9 @@ public class LeaveRequestServiceTests : IDisposable
     private static readonly DateOnly Day = new(2026, 12, 1);
 
     private readonly TestDb _testDb = new();
+
+    // LT-005: a fixed "today" (2026-11-02) so the rules for past dates never depend on when the tests run.
+    private readonly TestClock _clock = new();
     private readonly int _managerId;
     private readonly int _reportId;
 
@@ -25,13 +28,13 @@ public class LeaveRequestServiceTests : IDisposable
     private async Task<LeaveRequest> AddAsync(NewLeaveRequest input)
     {
         await using var db = _testDb.CreateContext();
-        return await new LeaveRequestService(db).AddAsync(input);
+        return await new LeaveRequestService(db, _clock).AddAsync(input);
     }
 
     private async Task<RuleViolationException> RefusedAsync(NewLeaveRequest input)
     {
         await using var db = _testDb.CreateContext();
-        var ex = await Assert.ThrowsAsync<RuleViolationException>(() => new LeaveRequestService(db).AddAsync(input));
+        var ex = await Assert.ThrowsAsync<RuleViolationException>(() => new LeaveRequestService(db, _clock).AddAsync(input));
         Assert.Equal(0, await db.LeaveRequests.CountAsync());
         return ex;
     }
@@ -138,13 +141,13 @@ public class LeaveRequestServiceTests : IDisposable
         await using (var db = _testDb.CreateContext())
         {
             var byReport = await Assert.ThrowsAsync<RuleViolationException>(() =>
-                new LeaveRequestService(db).RecordDecisionAsync(request.Id, _reportId, true, null, decidedAt));
+                new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _reportId, true, null, decidedAt));
             Assert.Contains("not a manager", byReport.Errors["decidedById"].Single());
         }
 
         await using (var db = _testDb.CreateContext())
         {
-            var decided = await new LeaveRequestService(db).RecordDecisionAsync(request.Id, _managerId, false, " Too busy ", decidedAt);
+            var decided = await new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _managerId, false, " Too busy ", decidedAt);
             Assert.Equal(LeaveStatus.Rejected, decided.Status);
         }
 
@@ -156,7 +159,7 @@ public class LeaveRequestServiceTests : IDisposable
             Assert.Equal("Too busy", stored.DecisionComment);
 
             var again = await Assert.ThrowsAsync<RuleViolationException>(() =>
-                new LeaveRequestService(db).RecordDecisionAsync(request.Id, _managerId, true, null, decidedAt));
+                new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _managerId, true, null, decidedAt));
             Assert.Contains("only pending requests can be decided", again.Errors["status"].Single());
         }
     }
@@ -174,7 +177,7 @@ public class LeaveRequestServiceTests : IDisposable
     {
         await using var db = _testDb.CreateContext();
         return await Assert.ThrowsAsync<RuleViolationException>(() =>
-            new LeaveRequestService(db).RecordDecisionAsync(requestId, deciderId, approve, comment));
+            new LeaveRequestService(db, _clock).RecordDecisionAsync(requestId, deciderId, approve, comment));
     }
 
     private async Task<LeaveStatus> StatusOfAsync(int requestId)
@@ -189,7 +192,7 @@ public class LeaveRequestServiceTests : IDisposable
     {
         await using var db = _testDb.CreateContext();
         var ex = await Assert.ThrowsAsync<RuleViolationException>(() =>
-            new LeaveRequestService(db).AskForSelfAsync(_managerId, new NewLeaveRequest(_reportId, Day, Day, LeaveType.Annual, null)));
+            new LeaveRequestService(db, _clock).AskForSelfAsync(_managerId, new NewLeaveRequest(_reportId, Day, Day, LeaveType.Annual, null)));
 
         Assert.Equal(RuleKind.Forbidden, ex.Kind);
         Assert.Contains("only ask for leave for yourself", ex.Errors["employeeId"].Single());
@@ -200,7 +203,7 @@ public class LeaveRequestServiceTests : IDisposable
     public async Task Asking_for_self_is_pending()
     {
         await using var db = _testDb.CreateContext();
-        var created = await new LeaveRequestService(db).AskForSelfAsync(_reportId, new NewLeaveRequest(_reportId, Day, Day, LeaveType.Annual, null));
+        var created = await new LeaveRequestService(db, _clock).AskForSelfAsync(_reportId, new NewLeaveRequest(_reportId, Day, Day, LeaveType.Annual, null));
 
         Assert.Equal(LeaveStatus.Pending, created.Status);
     }
@@ -263,7 +266,7 @@ public class LeaveRequestServiceTests : IDisposable
         var request = await AddAsync(new NewLeaveRequest(_reportId, Day, Day, LeaveType.Annual, null));
         await using (var db = _testDb.CreateContext())
         {
-            await new LeaveRequestService(db).RecordDecisionAsync(request.Id, _managerId, true, "Enjoy");
+            await new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _managerId, true, "Enjoy");
         }
 
         var ex = await DecisionRefusedAsync(request.Id, _managerId, approve: false, "Changed my mind");
@@ -310,7 +313,23 @@ public class LeaveRequestServiceTests : IDisposable
 
         await using var db = _testDb.CreateContext();
         var ex = await Assert.ThrowsAsync<RuleViolationException>(() =>
-            new LeaveRequestService(db).RecordDecisionAsync(request.Id, _managerId, true, new string('x', 501), DateTime.UtcNow));
+            new LeaveRequestService(db, _clock).RecordDecisionAsync(request.Id, _managerId, true, new string('x', 501), DateTime.UtcNow));
         Assert.Contains("500 characters", ex.Errors["comment"].Single());
+    }
+
+    // LT-005 AC2: the rules use the "today" passed in (the seeder's seed day), and sick leave may start exactly 7 days back, not 8.
+    [Fact]
+    public async Task Rules_use_the_given_today_for_the_sick_grace_period()
+    {
+        var today = new DateOnly(2027, 1, 13); // a Wednesday, long after the test clock's date
+        await using var db = _testDb.CreateContext();
+        var service = new LeaveRequestService(db, _clock);
+
+        var sevenBack = await service.AddAsync(new NewLeaveRequest(_reportId, today.AddDays(-7), today.AddDays(-7), LeaveType.Sick, null), today);
+        Assert.Equal(LeaveStatus.Pending, sevenBack.Status);
+
+        var ex = await Assert.ThrowsAsync<RuleViolationException>(() =>
+            service.AddAsync(new NewLeaveRequest(_managerId, today.AddDays(-8), today.AddDays(-8), LeaveType.Sick, null), today));
+        Assert.Contains("is 8 days ago", ex.Errors["firstDay"].Single());
     }
 }

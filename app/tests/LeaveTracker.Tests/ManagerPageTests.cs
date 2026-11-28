@@ -226,6 +226,8 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
         Assert.Contains("if (!panel || sending || !current)", js);
         Assert.Contains("panel.confirm.disabled = true", js);
         Assert.Contains("event.key === 'Escape'", js);
+        // LT-005 AC12: while a decision is being sent, opening another row's panel is ignored, so the result is never lost.
+        Assert.Matches("function openDecision\\([^)]*\\) \\{\\s*if \\(sending\\) \\{\\s*return;", js);
     }
 
     // AC12: decisions are told apart by words, not colour.

@@ -45,8 +45,13 @@ public sealed class TestAppFactory : WebApplicationFactory<Program>
             services.RemoveAll<DbContextOptions<LeaveDbContext>>();
             services.RemoveAll<LeaveDbContext>();
             services.AddDbContext<LeaveDbContext>(options => options.UseSqlite(_connection));
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
         });
     }
+
+    /// <summary>The host's clock (LT-005): fixed at <see cref="TestClock.DefaultNow"/> unless a test changes it.</summary>
+    public TestClock Clock { get; } = new();
 
     public LeaveDbContext CreateDbContext() =>
         new(new DbContextOptionsBuilder<LeaveDbContext>().UseSqlite(_connection).Options);

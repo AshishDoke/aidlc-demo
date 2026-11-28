@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "engine": "1.0.0",
+  "req_id": "LT-005",
+  "title": "Leave rules from HR",
+  "source": {
+    "type": "file",
+    "path": "requirements/LT-005.md",
+    "title": "Leave rules from HR",
+    "depends_on": [
+      "LT-003",
+      "LT-004"
+    ],
+    "sha256": "sha256:a395f72cb4c80ae8e55a13650a3cb40c8f259bc9dd805d62ac61be12ae2d3749"
+  },
+  "depends_on": [
+    "LT-003",
+    "LT-004"
+  ],
+  "branch": "aidlc/LT-005",
+  "base_branch": "main",
+  "base_sha": "5e80a1c6fb2e89074e316b6c61e508c0d2994677",
+  "stage": "DONE",
+  "status": "DONE",
+  "created_at": "2026-11-28T15:02:24Z",
+  "attempts": {},
+  "artifacts": {
+    "INTAKE": {
+      "path": "requirement.md",
+      "sha256": "sha256:3e2e4dac6b92ab67f9698ec6a00b723449ddc23695ab51970a828e11222b9fb0"
+    },
+    "ANALYZE": {
+      "path": "spec.md",
+      "sha256": "sha256:3da002e09753a80e0cddaf284a287a774ddc1f0ab801260167b8ec372e81c97d"
+    },
+    "DESIGN": {
+      "path": "design.md",
+      "sha256": "sha256:79f34c2e21c79bcb7a3a3cd686848b6c74dd1f0dc5fdc0293497720ec95e3315"
+    },
+    "PLAN": {
+      "path": "plan.md",
+      "sha256": "sha256:9778e635896e145ce6e40cae0ef9ad6c9013617cab0eec0f4950622997e6b71f"
+    },
+    "IMPLEMENT": {
+      "path": "implementation-notes.md",
+      "sha256": "sha256:243e5b072816bbdce9ca876da490869568ffdcc03121226602e260bc98ad2fde",
+      "head": "3fb6e27b7604501045abb2ae2d388d2e64e4ee2a"
+    },
+    "TEST": {
+      "path": "test-report.md",
+      "sha256": "sha256:9a0a29517591e6395391762bda744a6d8914c58a960591ad40b19048419b986b",
+      "head": "3fb6e27b7604501045abb2ae2d388d2e64e4ee2a"
+    },
+    "REVIEW": {
+      "path": "review.md",
+      "sha256": "sha256:8f2295a74468499eee760e66e4f9756222d8c3bd968f25188f3786a56d4c28c7",
+      "head": "3fb6e27b7604501045abb2ae2d388d2e64e4ee2a"
+    },
+    "MR": {
+      "path": "mr.md",
+      "sha256": "sha256:6c713d2bacef8053090551ab6d40a02d997e40e9b68ee4967b955268b7992fdd"
+    }
+  },
+  "updated_at": "2026-11-28T15:34:41Z",
+  "last_test": {
+    "command": "dotnet test app/LeaveTracker.sln",
+    "exit_code": 0,
+    "at": "2026-11-28T15:25:21Z",
+    "log_sha256": "sha256:d3fa55087bbcd1b0291ec4e6db86b2ff2a397b8cf5b663b35008bf4b2d772702"
+  },
+  "completed_at": "2026-11-28T15:34:41Z"
+}

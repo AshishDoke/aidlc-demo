@@ -7,14 +7,24 @@ namespace LeaveTracker.Api.Services;
 public sealed record NewLeaveRequest(int EmployeeId, DateOnly? FirstDay, DateOnly? LastDay, LeaveType? Type, string? Reason);
 
 /// <summary>
-/// The only way to add leave requests and record decisions. Enforces the LT-001 rules for keeping requests
-/// and the LT-002 rules for asking (self only) and deciding (own team, pending only, rejection needs a reason).
+/// The only way to add leave requests and record decisions. Enforces the LT-001 rules for keeping requests,
+/// the LT-002 rules for asking (self only) and deciding (own team, pending only, rejection needs a reason),
+/// and the LT-005 HR rules for asking (not in the past, at most 10 days, no overlap, not only a weekend).
 /// </summary>
 public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock = null)
 {
     public const int TextMaxLength = 500;
 
+    /// <summary>LT-005 rule 3: the longest request, in calendar days (days covered).</summary>
+    public const int MaxDays = 10;
+
+    /// <summary>LT-005 rule 1: how many days back sick leave may start.</summary>
+    public const int SickGraceDays = 7;
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    /// <summary>Today as the leave rules see it: the clock's local calendar date (LT-005 spec Q1).</summary>
+    public DateOnly Today() => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
     /// <summary>Calendar days from first to last day, both included (a single day is 1).</summary>
     public static int DaysCovered(DateOnly firstDay, DateOnly lastDay) => lastDay.DayNumber - firstDay.DayNumber + 1;
@@ -61,11 +71,12 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
                 "employeeId", "You can only ask for leave for yourself.", RuleKind.Forbidden);
         }
 
-        return AddAsync(input, ct);
+        return AddAsync(input, ct: ct);
     }
 
     /// <summary>Records a new request. It always starts as Pending with no decision.</summary>
-    public async Task<LeaveRequest> AddAsync(NewLeaveRequest input, CancellationToken ct = default)
+    /// <param name="today">The day the rules treat as today. Defaults to the clock's local date. The demo seeder passes its seed day.</param>
+    public async Task<LeaveRequest> AddAsync(NewLeaveRequest input, DateOnly? today = null, CancellationToken ct = default)
     {
         var errors = new RuleErrors();
 
@@ -100,6 +111,9 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
             errors.Add("reason", $"Reason must be {TextMaxLength} characters or fewer.");
         }
 
+        CheckHrRules(input, today ?? Today(), errors);
+        await CheckOverlapAsync(input, errors, ct);
+
         errors.ThrowIfAny();
 
         var request = new LeaveRequest
@@ -115,6 +129,78 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         await db.SaveChangesAsync(ct);
         return request;
     }
+
+    /// <summary>
+    /// LT-005 HR rules checked when asking for leave: not in the past (sick leave up to 7 days late), at most 10 days,
+    /// and not only on a weekend. Every broken rule is added, so all of them are reported together.
+    /// </summary>
+    private static void CheckHrRules(NewLeaveRequest input, DateOnly today, RuleErrors errors)
+    {
+        if (input.FirstDay is { } start && start < today)
+        {
+            if (input.Type != LeaveType.Sick)
+            {
+                errors.Add("firstDay", $"Leave can't start in the past. The first day ({start:yyyy-MM-dd}) is before today ({today:yyyy-MM-dd}).");
+            }
+            else if (start < today.AddDays(-SickGraceDays))
+            {
+                errors.Add(
+                    "firstDay",
+                    $"Sick leave can be entered at most {SickGraceDays} days after the fact. " +
+                    $"The first day ({start:yyyy-MM-dd}) is {today.DayNumber - start.DayNumber} days ago.");
+            }
+        }
+
+        if (input.FirstDay is not { } first || input.LastDay is not { } last || last < first)
+        {
+            return; // missing or reversed dates are reported by the basic checks
+        }
+
+        var days = DaysCovered(first, last);
+        if (days > MaxDays)
+        {
+            errors.Add("lastDay", $"A request can be at most {MaxDays} days long. This one is {days} days ({first:yyyy-MM-dd} to {last:yyyy-MM-dd}).");
+        }
+
+        // Only one or two days can be all weekend (a Saturday, a Sunday, or Saturday to Sunday).
+        if (days <= 2 && IsWeekend(first) && IsWeekend(last))
+        {
+            var which = days == 1 ? $"{first:yyyy-MM-dd} is a {first.DayOfWeek}." : $"{first:yyyy-MM-dd} to {last:yyyy-MM-dd} is a Saturday and Sunday.";
+            errors.Add("firstDay", $"A request that falls only on a weekend isn't allowed. {which}");
+        }
+    }
+
+    /// <summary>
+    /// LT-005 rule 4: a new request may not share any day (both ends included) with the same person's pending or approved request.
+    /// Rejected requests never block. Reported on the "dates" field, which the employee page shows in the summary next to the form.
+    /// </summary>
+    private async Task CheckOverlapAsync(NewLeaveRequest input, RuleErrors errors, CancellationToken ct)
+    {
+        if (input.FirstDay is not { } first || input.LastDay is not { } last || last < first)
+        {
+            return;
+        }
+
+        var clash = await db.LeaveRequests.AsNoTracking()
+            .Where(r => r.EmployeeId == input.EmployeeId
+                        && r.Status != LeaveStatus.Rejected
+                        && r.FirstDay <= last
+                        && r.LastDay >= first)
+            .OrderBy(r => r.FirstDay)
+            .ThenBy(r => r.Id)
+            .Select(r => new { r.FirstDay, r.LastDay, r.Status })
+            .FirstOrDefaultAsync(ct);
+
+        if (clash is not null)
+        {
+            errors.Add(
+                "dates",
+                $"This request overlaps your {clash.Status.ToString().ToLowerInvariant()} request for " +
+                $"{clash.FirstDay:yyyy-MM-dd} to {clash.LastDay:yyyy-MM-dd}. Requests can't overlap unless the earlier one was rejected.");
+        }
+    }
+
+    private static bool IsWeekend(DateOnly day) => day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
     /// <summary>
     /// A manager approves or rejects a pending request from their own team. Rules are checked in this order,
