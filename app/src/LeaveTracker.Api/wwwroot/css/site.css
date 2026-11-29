@@ -229,3 +229,7 @@ th { font-size: 0.875rem; color: var(--muted); }
 
 .decision-panel { padding: 0.25rem 0; }
 .decision-title { font-weight: 600; margin: 0 0 0.75rem; }
+
+/* LT-006: public holidays */
+.holiday-list { margin: 0; padding-left: 1.25rem; }
+.holiday-list li { margin: 0.25rem 0; }

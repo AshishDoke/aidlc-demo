@@ -5,6 +5,7 @@
 import { api, ApiError, NETWORK_MESSAGE } from './api.js';
 import { loadPicker, pickedEmployee, rememberEmployeeId } from './identity.js';
 import { commentText, daysText, formatDay, statusWord, typeWord } from './format.js';
+import { showUpcoming } from './holidays.js';
 
 /** API field name → form control id. */
 const FIELDS = {
@@ -188,6 +189,7 @@ function onPick() {
 async function start() {
   who.addEventListener('change', onPick);
   form.addEventListener('submit', onSubmit);
+  showUpcoming(); // LT-006: independent of who is picked
 
   try {
     const loaded = await loadPicker(who);

@@ -28,6 +28,22 @@ export function formatDay(isoDay) {
   return monthName ? `${Number(day)} ${monthName} ${year}` : isoDay;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * "2026-12-25" → "Fri 25 Dec 2026" (LT-006 holidays). The weekday is worked out in UTC from the parts, so there is no time-zone shift.
+ * Anything unexpected is returned unchanged.
+ */
+export function formatDayWithWeekday(isoDay) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay ?? '');
+  if (!match) {
+    return isoDay ?? '';
+  }
+  const [, year, month, day] = match.map(Number);
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${weekday} ${formatDay(isoDay)}`;
+}
+
 /** "pending" → "Pending" (never an empty string, so status is always readable as text). */
 export function statusWord(status) {
   return STATUS_WORDS[status] ?? (status ? String(status) : 'Unknown');
