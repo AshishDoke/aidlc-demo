@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "engine": "1.0.0",
+  "req_id": "LT-006",
+  "title": "Public holidays and counting working days",
+  "source": {
+    "type": "file",
+    "path": "requirements/LT-006.md",
+    "title": "Public holidays and counting working days",
+    "depends_on": [
+      "LT-005"
+    ],
+    "sha256": "sha256:864628f6247aae997933207fdcdb159a1b01b8be767c573fc2fcd0bdb1b0fd43"
+  },
+  "depends_on": [
+    "LT-005"
+  ],
+  "branch": "aidlc/LT-006",
+  "base_branch": "main",
+  "base_sha": "145edd83662d953f078b603995dd4635ed1532df",
+  "stage": "DONE",
+  "status": "DONE",
+  "created_at": "2026-11-29T15:31:33Z",
+  "attempts": {},
+  "artifacts": {
+    "INTAKE": {
+      "path": "requirement.md",
+      "sha256": "sha256:d405ffb2db0bfd692d13041048b5b4e21efc87c61448be22b953368ae255270c"
+    },
+    "ANALYZE": {
+      "path": "spec.md",
+      "sha256": "sha256:99c36398fe0901b4aa899f0db11a608c2b4c57cab27c082252251631e9583058"
+    },
+    "DESIGN": {
+      "path": "design.md",
+      "sha256": "sha256:ddd940f7df2e9d17c8a2a0899b295bf0b381f737cf81861c0e38de5394649f51"
+    },
+    "PLAN": {
+      "path": "plan.md",
+      "sha256": "sha256:49153bb6138ef419e3894cb41b55c2d3ab55b638b6ef605fc085e619b37c3b76"
+    },
+    "IMPLEMENT": {
+      "path": "implementation-notes.md",
+      "sha256": "sha256:4b5cce03b318bb13a46dbad572fc7cdb91563028a30425666ee5036e0df6ea44",
+      "head": "e509828a3569a584ddb4879de94638e333d262c3"
+    },
+    "TEST": {
+      "path": "test-report.md",
+      "sha256": "sha256:8d47075547aecc716f4bd2b47323d3cf5a2f59794af2b025eeb4ede366547b7a",
+      "head": "e509828a3569a584ddb4879de94638e333d262c3"
+    },
+    "REVIEW": {
+      "path": "review.md",
+      "sha256": "sha256:5982c05bec03e7ef1ec3d82c646d28bcc3b117ddf34e6a7920b7d15034e33269",
+      "head": "e509828a3569a584ddb4879de94638e333d262c3"
+    },
+    "MR": {
+      "path": "mr.md",
+      "sha256": "sha256:9006dcf210a40d709e7ef945c7a7b67d4af7b2e1c90ae03fac98b59cc28c3bdf"
+    }
+  },
+  "updated_at": "2026-11-29T16:02:46Z",
+  "last_test": {
+    "command": "dotnet test app/LeaveTracker.sln",
+    "exit_code": 0,
+    "at": "2026-11-29T15:58:52Z",
+    "log_sha256": "sha256:c0fcde877f87ff0abf5dc4deda8512f5a50da54150362e7bf5a455205173263f"
+  },
+  "completed_at": "2026-11-29T16:02:46Z"
+}

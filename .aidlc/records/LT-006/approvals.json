@@ -1,0 +1,39 @@
+{
+  "G1": {
+    "decision": "APPROVED",
+    "by": "Ashish Doke <ashishdo@cybage.com>",
+    "os_user": "ashishdo",
+    "host": "CVC2203",
+    "at": "2026-11-29T15:36:31Z",
+    "binding": {
+      "artifact": "spec.md",
+      "artifact_sha256": "sha256:99c36398fe0901b4aa899f0db11a608c2b4c57cab27c082252251631e9583058"
+    },
+    "comment": ""
+  },
+  "G2": {
+    "decision": "APPROVED",
+    "by": "Ashish Doke <ashishdo@cybage.com>",
+    "os_user": "ashishdo",
+    "host": "CVC2203",
+    "at": "2026-11-29T15:42:25Z",
+    "binding": {
+      "artifact": "design.md",
+      "artifact_sha256": "sha256:ddd940f7df2e9d17c8a2a0899b295bf0b381f737cf81861c0e38de5394649f51"
+    },
+    "comment": ""
+  },
+  "G3": {
+    "decision": "APPROVED",
+    "by": "Ashish Doke <ashishdo@cybage.com>",
+    "os_user": "ashishdo",
+    "host": "CVC2203",
+    "at": "2026-11-29T16:01:43Z",
+    "binding": {
+      "artifact": "review.md",
+      "artifact_sha256": "sha256:5982c05bec03e7ef1ec3d82c646d28bcc3b117ddf34e6a7920b7d15034e33269",
+      "head": "e509828a3569a584ddb4879de94638e333d262c3"
+    },
+    "comment": ""
+  }
+}
