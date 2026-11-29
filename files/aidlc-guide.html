@@ -91,7 +91,7 @@
   <a href="#example">Worked example: LT-001</a>
   <a href="#commands">Commands cheat sheet</a>
   <a href="#guardrails">Guardrails</a>
-  <a href="#existing">Using it on an existing repo</a>
+  <a href="#existing">Adopting in an existing repo</a>
   <a href="#faq">FAQ and glossary</a>
 </nav>
 
@@ -338,15 +338,185 @@
 </section>
 
 <section id="existing">
-  <h2>Using it on an existing repo</h2>
+  <h2>Adopting AIDLC in an existing repo</h2>
+  <p class="lead">You already have a large, working codebase and want new enhancements to go through AIDLC.
+  This section lists every change needed. None of it touches your application code: you add a few folders,
+  fill in configuration, and teach the AI about your project.</p>
+
+  <div class="cards">
+    <div class="card"><b>What you add</b>The engine, the <code>.aidlc/</code> folder, git hooks and a CI job. All are new files.</div>
+    <div class="card"><b>What you merge</b><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.claude/</code>, <code>.github/</code>, <code>.vscode/</code>, <code>.gitignore</code>, <code>.gitattributes</code>, CODEOWNERS</div>
+    <div class="card"><b>What you write</b><code>project.md</code>, which describes your codebase to the AI. This is the most important step.</div>
+    <div class="card"><b>What stays untouched</b>Your app code, your build, your existing tests and your existing branches</div>
+  </div>
+
+  <div class="callout"><b>Prerequisites:</b> Python 3.10+ on every developer machine and in CI (the engine has no other
+  dependencies), git, a test command that runs without anyone at the keyboard, and Claude Code or GitHub Copilot (agent mode).</div>
+
+  <h3>Checklist at a glance</h3>
+  <table>
+    <tr><th>#</th><th>Area</th><th>File(s)</th><th>Action</th><th>Needed?</th></tr>
+    <tr><td>1</td><td>Engine and kit</td><td><code>tools/aidlc/</code>, <code>.aidlc/skills/</code>, <code>templates/</code>, <code>policies/</code>, <code>runs/.gitkeep</code></td><td>Copy</td><td>Required</td></tr>
+    <tr><td>2</td><td>Settings</td><td><code>.aidlc/config.json</code></td><td>Edit for your repo</td><td>Required</td></tr>
+    <tr><td>3</td><td>Project background</td><td><code>.aidlc/context/project.md</code></td><td>Write from scratch</td><td>Required</td></tr>
+    <tr><td>4</td><td>Stage skills and templates</td><td><code>.aidlc/skills/*.md</code>, <code>.aidlc/templates/*.md</code></td><td>Replace demo-specific examples</td><td>Required</td></tr>
+    <tr><td>5</td><td>Guardrails</td><td><code>.aidlc/policies/guardrails.json</code></td><td>Add your protected paths and test patterns</td><td>Required</td></tr>
+    <tr><td>6</td><td>AI tool setup</td><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.claude/</code>, <code>.github/</code>, <code>.vscode/</code></td><td>Merge with your existing files</td><td>Required for the tool(s) you use</td></tr>
+    <tr><td>7</td><td>Git settings</td><td><code>.gitignore</code>, <code>.gitattributes</code>, <code>.githooks/</code></td><td>Append lines, copy hook</td><td>Required</td></tr>
+    <tr><td>8</td><td>CI and ownership</td><td>CI config, CODEOWNERS</td><td>Add the governance jobs, protect governance files</td><td>Strongly recommended</td></tr>
+    <tr><td>9</td><td>Requirements</td><td><code>requirements/</code> or Jira</td><td>Choose where requirements come from</td><td>Required</td></tr>
+    <tr><td>10</td><td>Pilot</td><td>One small enhancement</td><td>Run it end to end</td><td>Recommended</td></tr>
+  </table>
+
+  <h3>Step by step</h3>
   <ol class="steps">
-    <li>Copy <code>tools/aidlc/</code>, <code>.aidlc/</code>, <code>.githooks/</code> and the CI job. Merge <code>.claude/</code>, <code>.github/</code> and <code>AGENTS.md</code> with what you already have.</li>
-    <li>Edit <code>.aidlc/config.json</code>: base branch, test command, Jira key pattern, limits.</li>
-    <li>Write <code>.aidlc/context/project.md</code>: purpose, architecture, conventions, build/test commands, do-not-touch areas. <b>This is how the AI knows the background.</b></li>
-    <li>Add repo-specific protected paths (generated code, shared libraries) to <code>guardrails.json</code>.</li>
+    <li><b>Copy the engine and the kit.</b> Copy <code>tools/aidlc/</code> unchanged. Copy <code>.aidlc/</code>
+      <i>without</i> the contents of <code>runs/</code>, without <code>records/</code>, and without the demo's <code>context/project.md</code>. Keep an empty <code>.aidlc/runs/.gitkeep</code>.
+      Check the copy works with <code>python -m unittest discover -s tools/aidlc/tests</code>.</li>
+
+    <li><b>Configure <code>.aidlc/config.json</code>.</b> These keys matter most in a large repo:
+      <table>
+        <tr><th>Key</th><th>Demo value</th><th>What to set</th></tr>
+        <tr><td><code>project</code></td><td>Team Leave Tracker</td><td>Your product name</td></tr>
+        <tr><td><code>base_branch</code></td><td><code>main</code></td><td>The branch features merge into (e.g. <code>develop</code>)</td></tr>
+        <tr><td><code>branch_prefix</code></td><td><code>aidlc/</code></td><td>Keep it, or match your naming rules</td></tr>
+        <tr><td><code>id_pattern</code></td><td><code>^[A-Z][A-Z0-9]+-[0-9]+$</code></td><td>Your ticket key format. The default already fits Jira keys like <code>PAY-1234</code>.</td></tr>
+        <tr><td><code>test_command</code></td><td><code>dotnet test app/LeaveTracker.sln</code></td><td>Your test command. It must run headless and need no running server. The <b>engine runs it itself</b> at TEST.</td></tr>
+        <tr><td><code>test_timeout_seconds</code></td><td>900</td><td>Raise it if your full suite is slow</td></tr>
+        <tr><td><code>limits.max_files_changed</code> / <code>max_lines_changed</code> / <code>max_tasks</code></td><td>30 / 3000 / 12</td><td>Keep them small: they push people to split big enhancements into several requirements</td></tr>
+        <tr><td><code>budgets.max_failed_completes_per_stage</code></td><td>5</td><td>How many failed attempts before a run is BLOCKED for a human</td></tr>
+        <tr><td><code>lock_minutes</code></td><td>120</td><td>How long one AI session holds a requirement</td></tr>
+        <tr><td><code>jira.enabled</code></td><td><code>false</code></td><td><code>true</code> to pull requirements from Jira (see step 9)</td></tr>
+        <tr><td><code>required_sections</code></td><td>per stage</td><td>Add headings your organisation always wants (e.g. "Rollback plan" in DESIGN). Update the matching template too.</td></tr>
+      </table>
+      <p><b>Big test suites:</b> the plan may set its own <code>test_command</code> (e.g. only the affected module's tests), which overrides
+      the config default. Check it at G3, because a narrower command proves less. Keep the full suite in CI.</p></li>
+
+    <li><b>Write <code>.aidlc/context/project.md</code>.</b> Every stage reads this file. In a big repo it is how the AI learns
+      what would otherwise take a new joiner weeks. Keep it short and factual (1–3 pages), and link to deeper docs. Cover:
+      <ul>
+        <li><b>Product</b>: what the system does, in a paragraph.</li>
+        <li><b>Module map</b>: the top-level folders and what each owns, so DESIGN can find the right "Affected files".</li>
+        <li><b>Tech stack and versions</b>, and what is <i>fixed</i> (no new frameworks or packages without approval).</li>
+        <li><b>Build and test commands</b>, including how to test one module.</li>
+        <li><b>Conventions</b>: layering, naming, error handling, logging, API style, database migrations.</li>
+        <li><b>Engineering defaults</b>: rules every change follows even when the requirement doesn't say so (tests per AC, accessibility, feature flags…).</li>
+        <li><b>How to read requirements</b>: how business wording maps to your system ("a report" means X, "notify" means Y).</li>
+        <li><b>Out of bounds</b>: areas the AI must not touch or must flag (payments core, auth, generated code, shared libraries).</li>
+        <li><b>Known traps</b>: flaky tests, legacy modules, things that look unused but aren't.</li>
+      </ul>
+      Use the demo's <code>project.md</code> as a model for structure, not content.</li>
+
+    <li><b>Remove demo-specific details from the stage skills and templates.</b> A few files still contain Leave Tracker / .NET examples
+      that would mislead the AI in your repo:
+      <table>
+        <tr><th>File</th><th>What to change</th></tr>
+        <tr><td><code>.aidlc/skills/design.md</code></td><td>"explore the existing code under <code>app/</code>": point it at your source folders</td></tr>
+        <tr><td><code>.aidlc/skills/implement.md</code></td><td>The local build command (<code>dotnet build app/LeaveTracker.sln</code>)</td></tr>
+        <tr><td><code>.aidlc/skills/plan.md</code></td><td>The example <code>allowed_files</code> and <code>test_command</code></td></tr>
+        <tr><td><code>.aidlc/templates/plan.md</code></td><td>Same example paths and test command</td></tr>
+        <tr><td><code>.aidlc/templates/test-report.md</code></td><td>The example test name format</td></tr>
+      </table>
+      Leave the rest of each skill (steps, rules and output format) as it is: the engine depends on those.</li>
+
+    <li><b>Tune the guardrails in <code>.aidlc/policies/guardrails.json</code>.</b>
+      <ul>
+        <li><code>protected_paths</code>: keep every AIDLC entry, then add your own no-go areas: generated code, vendored libraries,
+          database migration history, infrastructure/IaC, release and deployment config, licence files.</li>
+        <li><code>test_file_globs</code>: patterns that identify test files in your languages (e.g. <code>*_test.go</code>, <code>src/test/**</code>, <code>*.spec.ts</code>).
+          The engine uses them to spot deleted or weakened tests.</li>
+        <li><code>test_skip_patterns</code>: how tests get disabled in your frameworks (e.g. <code>@Disabled</code>, <code>t.Skip(</code>, <code>@unittest.skip</code>).</li>
+        <li><code>secret_patterns</code> / <code>redact_patterns</code>: add your internal token or key formats.</li>
+        <li><code>deny_bash_patterns</code>: add any commands the AI must never run in your repo (deploy scripts, database admin tools).</li>
+      </ul></li>
+
+    <li><b>Merge the AI tool setup with what you already have.</b> Many big repos already have some of these files, so merge rather than overwrite:
+      <table>
+        <tr><th>File</th><th>Merge what</th></tr>
+        <tr><td><code>AGENTS.md</code></td><td>Add the AIDLC rules section next to your existing agent rules</td></tr>
+        <tr><td><code>CLAUDE.md</code></td><td>Add the AIDLC lines (entry point, <code>--client claude-code</code>, "do not bypass hooks")</td></tr>
+        <tr><td><code>.claude/settings.json</code></td><td>Add the <code>guard</code> (PreToolUse) and <code>hook-log</code> (PostToolUse) hooks, the <code>deny</code> list,
+          and <code>allow</code> entries. Replace <code>dotnet build/test</code> with your own build and test commands.</td></tr>
+        <tr><td><code>.claude/skills/aidlc-run/</code>, <code>aidlc-status/</code></td><td>Copy as-is</td></tr>
+        <tr><td><code>.github/copilot-instructions.md</code></td><td>Append the AIDLC section to your existing instructions</td></tr>
+        <tr><td><code>.github/prompts/aidlc-*.prompt.md</code></td><td>Copy as-is</td></tr>
+        <tr><td><code>.vscode/settings.json</code></td><td>Add the terminal auto-approve rules, swapping <code>dotnet</code> for your commands</td></tr>
+      </table>
+      Only set up the tool(s) your team uses. The engine and skills are shared either way.</li>
+
+    <li><b>Update git settings and install the push check.</b>
+      <ul>
+        <li><code>.gitignore</code>: add <code>.aidlc/runs/*</code>, <code>!.aidlc/runs/.gitkeep</code> and <code>.aidlc/HALT</code> (live state stays local).</li>
+        <li><code>.gitattributes</code>: add <code>.aidlc/** text eol=lf</code> and <code>.githooks/* text eol=lf</code>. Sealed records are hashed, so
+          Windows line endings would break verification.</li>
+        <li>Copy <code>.githooks/pre-push</code>. Each developer runs <code>git config core.hooksPath .githooks</code> once per clone.
+          <b>If you already use hook tools</b> (Husky, pre-commit, Lefthook), call <code>python tools/aidlc/aidlc.py verify</code>
+          from your existing pre-push hook instead of changing <code>hooksPath</code>.</li>
+      </ul></li>
+
+    <li><b>Add the CI backstop and code owners.</b> CI is the check that applies to everyone, whichever tool they use.
+      <ul>
+        <li><b>GitLab:</b> copy the <code>aidlc-engine-tests</code> and <code>aidlc-verify</code> jobs from <code>.gitlab-ci.yml</code> into your pipeline,
+          keep <code>GIT_DEPTH: "0"</code> (verify needs full history) and make <code>aidlc-verify</code> a required check for merge requests.
+          Replace the demo's <code>dotnet-test</code> job with your normal build.</li>
+        <li><b>GitHub:</b> the kit ships no Actions workflow. Create one that runs on pull requests, uses
+          <code>actions/checkout</code> with <code>fetch-depth: 0</code>, fetches the base branch and runs
+          <code>python tools/aidlc/aidlc.py verify --ci --branch &lt;head&gt; --base origin/&lt;base&gt;</code>. Then make it a required status check.</li>
+        <li>Add CODEOWNERS entries so changes to <code>.aidlc/</code>, <code>tools/aidlc/</code>, <code>.claude/</code>, <code>.github/</code>,
+          <code>.githooks/</code>, CI config and <code>AGENTS.md</code> need approval from the AIDLC owners. <code>requirements/</code> should need a product owner.</li>
+      </ul></li>
+
+    <li><b>Decide where requirements come from.</b>
+      <ul>
+        <li><b>Files:</b> one Markdown file per requirement in <code>requirements/&lt;ID&gt;.md</code>, with front matter
+          (<code>id</code>, <code>title</code>, <code>depends_on</code>) as in the demo. Plain business language is fine. <code>project.md</code> fills in the "how".</li>
+        <li><b>Jira:</b> set <code>jira.enabled: true</code> and give each developer <code>JIRA_URL</code> and <code>JIRA_TOKEN</code>
+          (and <code>JIRA_USER</code> for Jira Cloud) as environment variables, never in a file. A local file with the same ID takes priority over Jira.</li>
+      </ul>
+      <div class="callout warn"><b>About <code>depends_on</code> in an existing repo:</b> a dependency only counts as "done" when its sealed
+      record exists in <code>.aidlc/records/&lt;ID&gt;/</code> on the base branch. Features built before AIDLC have no record, so
+      <b>never list pre-AIDLC work in <code>depends_on</code></b>, or intake will refuse to start. Describe existing behaviour in
+      <code>project.md</code> or the requirement text instead. Jira requirements currently have no <code>depends_on</code>.</div></li>
+
+    <li><b>Run a pilot.</b> Pick a small, low-risk enhancement (1–3 acceptance criteria, one module). Run it from intake to merge, and
+      watch closely at G1 and G2. Pilot problems almost always lead to fixes in <code>project.md</code>, so update it before you scale up.</li>
   </ol>
-  <p><b>How does it know <i>where</i> to change code?</b> The AI explores the codebase in ANALYZE/DESIGN and lists the exact
-  "Affected files". <b>You check that list at G2.</b> It then becomes the scope fence the script enforces.</p>
+
+  <h3>Things that behave differently in a big repo</h3>
+  <table>
+    <tr><th>Situation</th><th>What happens</th><th>What to do</th></tr>
+    <tr><td>Tests already fail on the base branch</td><td>The TEST stage can never pass, so the run ends up BLOCKED</td><td>Get the base branch green first, or set a <code>test_command</code> that excludes known-broken suites (and track that debt)</td></tr>
+    <tr><td>Uncommitted changes when starting</td><td>Intake and checks refuse to run ("clean-tree")</td><td>Commit or stash before <code>/aidlc-run</code></td></tr>
+    <tr><td>An enhancement touches many modules</td><td>Hits <code>max_files_changed</code> / <code>max_tasks</code>, or the scope fence looks too broad</td><td>Split it into several requirements with <code>depends_on</code> between them</td></tr>
+    <tr><td>The AI must edit a protected area (e.g. a migration)</td><td>The guard blocks it and the stage fails</td><td>A human makes that change outside AIDLC, or you narrow the protected path for that folder after review</td></tr>
+    <tr><td>Full suite takes 40+ minutes</td><td>TEST times out</td><td>Raise <code>test_timeout_seconds</code> or use a module-scoped <code>test_command</code> in the plan, with the full suite in CI</td></tr>
+    <tr><td>Several developers use AIDLC at once</td><td>Each requirement has its own branch and lock, so runs don't collide</td><td>Each person runs their own requirement IDs. Live state in <code>runs/</code> is per machine.</td></tr>
+    <tr><td>The AI picks the wrong files</td><td>"Affected files" in <code>design.md</code> is wrong</td><td>Reject at G2 with a comment. Then add the missing module knowledge to <code>project.md</code>.</td></tr>
+  </table>
+
+  <p><b>How does it know <i>where</i> to change code?</b> The AI explores the codebase in ANALYZE and DESIGN, guided by the module map in
+  <code>project.md</code>, and lists the exact "Affected files". <b>You check that list at G2.</b> It then becomes the scope fence the script enforces.</p>
+
+  <details><summary>Minimal file set to commit (copy-paste list)</summary>
+<pre class="tree">tools/aidlc/                              <span class="c"># copy as-is</span>
+.aidlc/config.json                        <span class="c"># edited</span>
+.aidlc/policies/guardrails.json           <span class="c"># edited</span>
+.aidlc/context/project.md                 <span class="c"># written for your repo</span>
+.aidlc/skills/*.md                        <span class="c"># demo examples replaced</span>
+.aidlc/templates/*.md                     <span class="c"># demo examples replaced</span>
+.aidlc/runs/.gitkeep
+.githooks/pre-push
+.claude/settings.json                     <span class="c"># merged</span>
+.claude/skills/aidlc-run/  aidlc-status/
+.github/copilot-instructions.md           <span class="c"># merged</span>
+.github/prompts/aidlc-run.prompt.md  aidlc-status.prompt.md
+.vscode/settings.json                     <span class="c"># merged</span>
+AGENTS.md  CLAUDE.md                      <span class="c"># merged</span>
+.gitignore  .gitattributes                <span class="c"># lines appended</span>
+.gitlab-ci.yml  or  .github/workflows/aidlc.yml
+CODEOWNERS</pre></details>
+  <div class="callout">Commit the setup as one ordinary (non-AIDLC) merge request, reviewed by the AIDLC owners. From then on, those files are
+  protected, and changing them always needs a human review.</div>
 </section>
 
 <section id="faq">

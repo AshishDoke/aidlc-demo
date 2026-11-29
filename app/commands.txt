@@ -1,0 +1,98 @@
+TEAM LEAVE TRACKER - COMMANDS
+=============================
+
+Run every command from the repository root (the folder that contains app/),
+unless a step says otherwise.
+
+Prerequisite: the .NET 8 runtime and a .NET SDK 8 or newer.
+    dotnet --list-sdks
+    dotnet --list-runtimes        (look for Microsoft.AspNetCore.App 8.x)
+
+
+1. BUILD
+--------
+    dotnet restore app/LeaveTracker.sln
+    dotnet build   app/LeaveTracker.sln
+
+
+2. RUN THE TESTS
+----------------
+All tests (about 160, takes a few seconds):
+    dotnet test app/LeaveTracker.sln
+
+Only one test class, for example the leave rules:
+    dotnet test app/LeaveTracker.sln --filter "FullyQualifiedName~LeaveRulesApiTests"
+
+Only one test:
+    dotnet test app/LeaveTracker.sln --filter "FullyQualifiedName~Leave_cannot_start_in_the_past"
+
+The tests use an in-memory database and a fixed clock, so they never touch
+leave.db and don't depend on today's date.
+
+
+3. RUN THE APP
+--------------
+    dotnet run --project app/src/LeaveTracker.Api
+
+The console prints the address, usually:
+    Now listening on: http://localhost:5000
+
+Stop the app with Ctrl+C.
+
+Use a different port:
+    dotnet run --project app/src/LeaveTracker.Api --urls http://localhost:5080
+
+
+4. OPEN THE PAGES
+-----------------
+Employee page (ask for leave, see your requests):
+    http://localhost:5000/
+Manager page (approve or reject your team's requests):
+    http://localhost:5000/manager.html
+
+Pick who you are from the list at the top of each page. This is a demo
+picker, not a real login.
+    Employee: Alex Turner (or another team member)
+    Manager:  Maya Manager
+
+
+5. TRY THE API DIRECTLY (optional)
+----------------------------------
+Endpoints that act as someone need the X-Employee-Id header (an employee's id).
+
+    GET  /api/health                              is the app running?
+    GET  /api/employees                           list employees (and their ids)
+    GET  /api/employees/{id}                      one employee
+    GET  /api/leave-requests                      all leave requests
+    GET  /api/leave-requests/{id}                 one leave request
+    POST /api/leave-requests                      ask for leave        (X-Employee-Id)
+    POST /api/leave-requests/{id}/approve         manager approves     (X-Employee-Id)
+    POST /api/leave-requests/{id}/reject          manager rejects      (X-Employee-Id)
+    GET  /api/me/leave-requests                   my own requests      (X-Employee-Id)
+    GET  /api/team/leave-requests/pending         my team's waiting requests (X-Employee-Id)
+
+Example in PowerShell:
+    Invoke-RestMethod http://localhost:5000/api/health
+    Invoke-RestMethod http://localhost:5000/api/employees
+
+
+6. RESET THE DEMO DATA
+----------------------
+The app stores its data in a SQLite file named leave.db. The file is created
+in the folder you ran "dotnet run" from (the repository root if you followed
+step 3). On start the app creates the database and adds the demo data if it
+isn't there yet.
+
+To start again with fresh demo data:
+    1. Stop the app (Ctrl+C).
+    2. Delete the database file(s):
+         PowerShell:  Remove-Item leave.db*
+         Git Bash:    rm -f leave.db*
+    3. Run the app again (step 3).
+
+leave.db is ignored by git, so it is never committed.
+
+
+7. CLEAN BUILD OUTPUT (optional)
+--------------------------------
+    dotnet clean app/LeaveTracker.sln
