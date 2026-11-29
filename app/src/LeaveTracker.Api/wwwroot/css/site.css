@@ -233,3 +233,4 @@ th { font-size: 0.875rem; color: var(--muted); }
 /* LT-006: public holidays */
 .holiday-list { margin: 0; padding-left: 1.25rem; }
 .holiday-list li { margin: 0.25rem 0; }
+.form-title { font-size: 1.0625rem; margin: 1.25rem 0 0.75rem; }

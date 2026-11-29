@@ -125,7 +125,8 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
         Assert.True(html.IndexOf("id=\"waiting-count\"", StringComparison.Ordinal) < html.IndexOf("id=\"team-table\"", StringComparison.Ordinal));
 
         Assert.Contains("<caption", html);
-        var headers = Regex.Matches(html, "<th scope=\"col\"[^>]*>([^<]+)</th>").Select(m => m.Groups[1].Value).ToList();
+        var teamTable = Regex.Match(html, "<table id=\"team-table\".*?</table>", RegexOptions.Singleline).Value;
+        var headers = Regex.Matches(teamTable, "<th scope=\"col\"[^>]*>([^<]+)</th>").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(new[] { "Employee", "First day", "Last day", "Type", "Days", "Reason", "Decide" }, headers);
     }
 
@@ -168,7 +169,7 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
         var controlIds = Regex.Matches(html, "<(input|select|textarea)\\b[^>]*\\bid=\"([^\"]+)\"", RegexOptions.IgnoreCase)
             .Select(m => m.Groups[2].Value)
             .ToList();
-        Assert.Equal(new[] { "who", "decision-text" }, controlIds);
+        Assert.Equal(new[] { "who", "holiday-date", "holiday-name", "decision-text" }, controlIds); // LT-006 adds the holiday form
         Assert.All(controlIds, id => Assert.Contains($"<label for=\"{id}\">", html));
     }
 
@@ -251,14 +252,64 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
     public async Task Manager_page_uses_no_external_urls_or_innerHTML()
     {
         var html = await PageAsync();
-        var js = await GetTextAsync("/js/manager.js");
-
         Assert.DoesNotMatch("https?://", html);
-        Assert.DoesNotMatch("https?://", js);
-        Assert.DoesNotContain("innerHTML", js);
-        Assert.DoesNotContain("outerHTML", js);
-        Assert.DoesNotContain("insertAdjacentHTML", js);
-        Assert.DoesNotContain("document.write", js);
+
+        foreach (var path in new[] { "/js/manager.js", "/js/holidays.js" })
+        {
+            var js = await GetTextAsync(path);
+            Assert.DoesNotMatch("https?://", js);
+            Assert.DoesNotContain("innerHTML", js);
+            Assert.DoesNotContain("outerHTML", js);
+            Assert.DoesNotContain("insertAdjacentHTML", js);
+            Assert.DoesNotContain("document.write", js);
+        }
+    }
+
+    // LT-006 AC1/AC2: a "Public holidays" card, hidden until a manager is picked, listing Date and Name with Change and Remove,
+    // and one labelled form whose Date and Name fields have error slots. Confirmations are polite, refusals are alerts.
+    [Fact]
+    public async Task Holiday_card_is_hidden_by_default_and_has_list_and_form()
+    {
+        var html = await PageAsync();
+
+        Assert.Contains(" hidden", TagWithId(html, "holiday-section"));
+        Assert.Contains(" hidden", TagWithId(html, "holiday-table"));
+        var holidayTable = Regex.Match(html, "<table id=\"holiday-table\".*?</table>", RegexOptions.Singleline).Value;
+        Assert.Contains("<caption", holidayTable);
+        var headers = Regex.Matches(holidayTable, "<th scope=\"col\"[^>]*>([^<]+)</th>").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(new[] { "Date", "Name", "Change", "Remove" }, headers);
+
+        Assert.StartsWith("<input type=\"date\"", TagWithId(html, "holiday-date"));
+        Assert.Contains("aria-describedby=\"holiday-date-error\"", TagWithId(html, "holiday-date"));
+        Assert.Contains("maxlength=\"500\"", TagWithId(html, "holiday-name"));
+        Assert.Contains("aria-describedby=\"holiday-name-error\"", TagWithId(html, "holiday-name"));
+        Assert.Contains(" hidden", TagWithId(html, "holiday-date-error"));
+        Assert.Contains(" hidden", TagWithId(html, "holiday-name-error"));
+        Assert.Matches("<button type=\"submit\" id=\"holiday-save\">Add holiday</button>", html);
+        Assert.Contains(" hidden", TagWithId(html, "holiday-cancel"));
+
+        var status = TagWithId(html, "holiday-status");
+        Assert.Contains("role=\"status\"", status);
+        Assert.Contains("aria-live=\"polite\"", status);
+        Assert.Contains("role=\"alert\"", TagWithId(html, "holiday-error"));
+    }
+
+    // LT-006 AC1–AC5: the card is shown only for managers, and uses the holiday routes with the picked person's id.
+    [Fact]
+    public async Task Holiday_script_is_wired_to_the_manager_page_and_the_api()
+    {
+        var manager = await GetTextAsync("/js/manager.js");
+        Assert.Contains("import { initManagerHolidays } from './holidays.js';", manager);
+        Assert.Contains("show(holidaySection, isManager);", manager);
+        Assert.Contains("show(holidaySection, false);", manager);
+
+        var js = await GetTextAsync("/js/holidays.js");
+        Assert.Contains("api('/api/holidays')", js);
+        Assert.Contains("api('/api/holidays', { method: 'POST', body, employeeId: getEmployeeId() })", js);
+        Assert.Contains("{ method: 'PUT', body, employeeId: getEmployeeId() }", js);
+        Assert.Contains("{ method: 'DELETE', employeeId: getEmployeeId() }", js);
+        // Field errors from the API (date, name) are shown beside the matching input.
+        Assert.Contains("const FIELDS = { date: dateInput, name: nameInput };", js);
     }
 
     private const string Maya = "maya.manager@example.com";
