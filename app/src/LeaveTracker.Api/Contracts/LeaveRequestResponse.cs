@@ -25,7 +25,7 @@ public sealed record LeaveRequestResponse(
         r.Employee?.Name ?? string.Empty,
         r.FirstDay,
         r.LastDay,
-        LeaveRequestService.DaysCovered(r.FirstDay, r.LastDay),
+        r.WorkingDays, // LT-006: the working days stored when the request was made
         r.Type,
         r.Reason,
         r.Status,

@@ -36,8 +36,11 @@ public class LeaveRequestApiTests
             var first = DateOnly.ParseExact(r.GetProperty("firstDay").GetString()!, "yyyy-MM-dd");
             var last = DateOnly.ParseExact(r.GetProperty("lastDay").GetString()!, "yyyy-MM-dd");
             Assert.True(last >= first);
-            // LT-002 AC14: every request shows the calendar days it covers, both ends included.
-            Assert.Equal(last.DayNumber - first.DayNumber + 1, r.GetProperty("daysCovered").GetInt32());
+            // LT-002 AC14, changed by LT-006: every request shows its working days (no demo holidays, so weekdays only).
+            var weekdays = Enumerable.Range(0, last.DayNumber - first.DayNumber + 1)
+                .Select(i => first.AddDays(i))
+                .Count(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+            Assert.Equal(weekdays, r.GetProperty("daysCovered").GetInt32());
             Assert.Contains(r.GetProperty("type").GetString(), new[] { "annual", "sick", "unpaid" });
             Assert.True(r.TryGetProperty("reason", out var reason));
             Assert.True(reason.ValueKind is JsonValueKind.String or JsonValueKind.Null);

@@ -306,6 +306,23 @@ public class LeaveRequestServiceTests : IDisposable
         Assert.Equal(expected, LeaveRequestService.DaysCovered(DateOnly.Parse(first), DateOnly.Parse(last)));
     }
 
+    // LT-006 AC7: working days leave out Saturdays, Sundays and public holidays; a holiday on a weekend is not counted twice (Q6).
+    [Theory]
+    [InlineData("2026-12-14", "2026-12-14", "", 1)]                      // a Monday
+    [InlineData("2026-12-19", "2026-12-20", "", 0)]                      // Saturday and Sunday
+    [InlineData("2026-12-14", "2026-12-18", "", 5)]                      // Monday to Friday
+    [InlineData("2026-12-24", "2026-12-28", "2026-12-25", 2)]            // Thursday to Monday, Friday a holiday
+    [InlineData("2026-12-25", "2026-12-27", "2026-12-25", 0)]            // holiday plus weekend
+    [InlineData("2026-12-18", "2026-12-21", "2026-12-19", 2)]            // holiday on a Saturday changes nothing
+    [InlineData("2026-12-31", "2027-01-04", "2027-01-01", 2)]            // across the year end
+    [InlineData("2028-02-28", "2028-03-01", "2028-02-29", 2)]            // leap day holiday
+    public void Working_days_leave_out_weekends_and_holidays(string first, string last, string holidays, int expected)
+    {
+        var set = holidays.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(DateOnly.Parse).ToHashSet();
+
+        Assert.Equal(expected, LeaveRequestService.CountWorkingDays(DateOnly.Parse(first), DateOnly.Parse(last), set));
+    }
+
     [Fact]
     public async Task Decision_comment_over_500_chars_is_refused()
     {

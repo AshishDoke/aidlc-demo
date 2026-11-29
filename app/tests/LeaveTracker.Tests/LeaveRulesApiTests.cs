@@ -118,29 +118,30 @@ public class LeaveRulesApiTests
         Assert.Equal("The last day (2026-12-14) is before the first day (2026-12-16).", Assert.Single(Errors(result.Body, "lastDay")));
     }
 
-    // AC4: exactly 10 days is allowed, 11 is not.
+    // AC4, changed by LT-006 to working days: exactly 10 working days is allowed, 11 is not.
     [Fact]
-    public async Task Request_can_be_at_most_10_days()
+    public async Task Request_can_be_at_most_10_working_days()
     {
         using var factory = NewHost();
         var before = await RequestCountAsync(factory, Alex);
 
-        var eleven = await AskAsync(factory, Alex, "2026-12-14", "2026-12-24");
+        // After Alex's demo request (2026-12-24 to 2026-12-28), so only the length rule is involved.
+        var eleven = await AskAsync(factory, Alex, "2026-12-29", "2027-01-12"); // Tuesday to Tuesday two weeks later
         await AssertRefusedAsync(factory, Alex, eleven, before);
         Assert.Equal(
-            "A request can be at most 10 days long. This one is 11 days (2026-12-14 to 2026-12-24).",
+            "A request can be at most 10 working days long. This one has 11 working days (2026-12-29 to 2027-01-12).",
             Assert.Single(Errors(eleven.Body, "lastDay")));
 
-        var ten = await AskAsync(factory, Alex, "2026-12-14", "2026-12-23");
+        var ten = await AskAsync(factory, Alex, "2026-12-29", "2027-01-11"); // Tuesday to Monday, 14 calendar days
         Assert.Equal(HttpStatusCode.Created, ten.Status);
         Assert.Equal(10, ten.Body.GetProperty("daysCovered").GetInt32());
     }
 
-    // AC8: a request only on a weekend is refused; one that includes weekdays is fine.
+    // AC8, extended by LT-006: a request only on a weekend is refused; one that includes weekdays is fine.
     [Theory]
-    [InlineData("2026-12-19", "2026-12-19", "2026-12-19 is a Saturday.")]
-    [InlineData("2026-12-20", "2026-12-20", "2026-12-20 is a Sunday.")]
-    [InlineData("2026-12-19", "2026-12-20", "2026-12-19 to 2026-12-20 is a Saturday and Sunday.")]
+    [InlineData("2026-12-19", "2026-12-19", "2026-12-19 is not a working day.")]
+    [InlineData("2026-12-20", "2026-12-20", "2026-12-20 is not a working day.")]
+    [InlineData("2026-12-19", "2026-12-20", "2026-12-19 to 2026-12-20 has no working days.")]
     public async Task Weekend_only_request_is_refused(string firstDay, string lastDay, string which)
     {
         using var factory = NewHost();
@@ -149,7 +150,9 @@ public class LeaveRulesApiTests
         var result = await AskAsync(factory, Alex, firstDay, lastDay);
 
         await AssertRefusedAsync(factory, Alex, result, before);
-        Assert.Equal($"A request that falls only on a weekend isn't allowed. {which}", Assert.Single(Errors(result.Body, "firstDay")));
+        Assert.Equal(
+            $"A request that falls only on weekends or public holidays isn't allowed. {which}",
+            Assert.Single(Errors(result.Body, "firstDay")));
     }
 
     [Theory]
@@ -186,12 +189,12 @@ public class LeaveRulesApiTests
         using var factory = NewHost();
         var before = await RequestCountAsync(factory, Alex);
 
-        // 12 days long and starting in the past.
-        var result = await AskAsync(factory, Alex, "2026-12-01", "2026-12-12", reason: new string('x', 501));
+        // 11 working days long (LT-006) and starting in the past.
+        var result = await AskAsync(factory, Alex, "2026-12-01", "2026-12-15", reason: new string('x', 501));
 
         await AssertRefusedAsync(factory, Alex, result, before);
         Assert.Contains("Leave can't start in the past", Assert.Single(Errors(result.Body, "firstDay")));
-        Assert.Contains("This one is 12 days", Assert.Single(Errors(result.Body, "lastDay")));
+        Assert.Contains("This one has 11 working days", Assert.Single(Errors(result.Body, "lastDay")));
         Assert.Single(Errors(result.Body, "reason"));
     }
 
@@ -207,7 +210,7 @@ public class LeaveRulesApiTests
         var messages = Errors(result.Body, "firstDay");
         Assert.Equal(2, messages.Length);
         Assert.Contains(messages, m => m.StartsWith("Leave can't start in the past"));
-        Assert.Contains(messages, m => m.StartsWith("A request that falls only on a weekend isn't allowed"));
+        Assert.Contains(messages, m => m.StartsWith("A request that falls only on weekends or public holidays isn't allowed"));
     }
 
     private static async Task<int> CreatedIdAsync(TestAppFactory factory, string email, string firstDay, string lastDay)
