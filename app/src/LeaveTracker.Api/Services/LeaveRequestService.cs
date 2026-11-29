@@ -29,6 +29,24 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
     /// <summary>Calendar days from first to last day, both included (a single day is 1).</summary>
     public static int DaysCovered(DateOnly firstDay, DateOnly lastDay) => lastDay.DayNumber - firstDay.DayNumber + 1;
 
+    /// <summary>
+    /// LT-006: days from first to last day (both included) that are neither a Saturday, a Sunday nor in <paramref name="holidays"/>.
+    /// A holiday on a weekend is not counted twice.
+    /// </summary>
+    public static int CountWorkingDays(DateOnly firstDay, DateOnly lastDay, IReadOnlySet<DateOnly> holidays)
+    {
+        var count = 0;
+        for (var day = firstDay; day <= lastDay; day = day.AddDays(1))
+        {
+            if (!IsWeekend(day) && !holidays.Contains(day))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     /// <summary>All requests of one employee, any state, most recently made first (Q5: descending id = insertion order).</summary>
     public Task<List<LeaveRequest>> GetForEmployeeAsync(int employeeId, CancellationToken ct = default) =>
         db.LeaveRequests.AsNoTracking()
@@ -121,6 +139,7 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
             EmployeeId = input.EmployeeId,
             FirstDay = input.FirstDay!.Value,
             LastDay = input.LastDay!.Value,
+            WorkingDays = CountWorkingDays(input.FirstDay!.Value, input.LastDay!.Value, new HashSet<DateOnly>()),
             Type = input.Type!.Value,
             Reason = reason,
             Status = LeaveStatus.Pending,

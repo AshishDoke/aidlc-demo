@@ -22,6 +22,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LeaveDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await DatabaseUpgrade.UpgradeAsync(db);
     var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
     await DemoSeeder.SeedAsync(db, clock.GetUtcNow().UtcDateTime);
 }
