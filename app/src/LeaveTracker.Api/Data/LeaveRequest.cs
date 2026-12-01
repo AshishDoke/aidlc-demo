@@ -13,6 +13,12 @@ public class LeaveRequest
 
     public DateOnly LastDay { get; set; }
 
+    /// <summary>
+    /// Working days in the request (LT-006): neither a weekend nor a public holiday, counted with the holiday list as it was
+    /// when the request was made. Never recalculated afterwards.
+    /// </summary>
+    public int WorkingDays { get; set; }
+
     public LeaveType Type { get; set; }
 
     public string? Reason { get; set; }

@@ -5,6 +5,7 @@
 import { api, ApiError, NETWORK_MESSAGE } from './api.js';
 import { loadPicker, pickedEmployee, rememberEmployeeId } from './identity.js';
 import { commentText, daysText, formatDay, typeWord } from './format.js';
+import { initManagerHolidays } from './holidays.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -20,6 +21,8 @@ const pageError = el('page-error');
 const teamTable = el('team-table');
 const teamRows = el('team-rows');
 const decisionTemplate = el('decision-template');
+const holidaySection = el('holiday-section'); // LT-006: managers only
+const holidays = initManagerHolidays(() => (current ? current.id : null));
 
 const COLUMNS = 7;
 
@@ -90,9 +93,12 @@ function applyPerson(person) {
   notManagerName.textContent = person ? person.name : '';
   show(notManager, Boolean(person) && !isManager);
   show(teamSection, isManager);
+  show(holidaySection, isManager);
+  holidays.reset();
 
   if (isManager) {
     loadTeam();
+    holidays.refresh();
   } else {
     ++listToken;
     teamRows.replaceChildren();
@@ -102,6 +108,7 @@ function applyPerson(person) {
 
 function showNotManager() {
   show(teamSection, false);
+  show(holidaySection, false);
   notManagerName.textContent = current ? current.name : '';
   show(notManager, true);
 }

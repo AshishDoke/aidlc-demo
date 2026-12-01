@@ -12,6 +12,7 @@ builder.Services.AddDbContext<LeaveDbContext>(options => options.UseSqlite(conne
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<LeaveRequestService>();
+builder.Services.AddScoped<PublicHolidayService>();
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
@@ -22,6 +23,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LeaveDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await DatabaseUpgrade.UpgradeAsync(db);
     var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
     await DemoSeeder.SeedAsync(db, clock.GetUtcNow().UtcDateTime);
 }
@@ -34,6 +36,7 @@ app.MapHealthEndpoints();
 app.MapEmployeeEndpoints();
 app.MapLeaveRequestEndpoints();
 app.MapMyRequestsEndpoints();
+app.MapHolidayEndpoints();
 
 await app.RunAsync();
 

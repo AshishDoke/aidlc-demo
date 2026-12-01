@@ -56,6 +56,49 @@
         </table>
       </div>
     </section>
+
+    <section id="holiday-section" class="card" aria-labelledby="holiday-heading" hidden>
+      <h2 id="holiday-heading">Public holidays</h2>
+
+      <div id="holiday-status" class="message message-ok" role="status" aria-live="polite" hidden></div>
+      <div id="holiday-error" class="message message-error" role="alert" tabindex="-1" hidden></div>
+
+      <p id="holiday-empty" class="hint" hidden>There are no public holidays yet. Add one below.</p>
+      <div class="table-scroll">
+        <table id="holiday-table" hidden>
+          <caption class="visually-hidden">All public holidays, soonest first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Name</th>
+              <th scope="col">Change</th>
+              <th scope="col">Remove</th>
+            </tr>
+          </thead>
+          <tbody id="holiday-rows"></tbody>
+        </table>
+      </div>
+
+      <form id="holiday-form" novalidate>
+        <h3 id="holiday-form-title" class="form-title">Add a public holiday</h3>
+        <div class="field-row">
+          <div class="field">
+            <label for="holiday-date">Date</label>
+            <input type="date" id="holiday-date" name="date" required aria-describedby="holiday-date-error">
+            <p id="holiday-date-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="holiday-name">Name</label>
+            <input type="text" id="holiday-name" name="name" required maxlength="500" aria-describedby="holiday-name-error">
+            <p id="holiday-name-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <div class="button-row">
+          <button type="submit" id="holiday-save">Add holiday</button>
+          <button type="button" id="holiday-cancel" class="button-secondary decision-cancel" hidden>Cancel</button>
+        </div>
+      </form>
+    </section>
   </main>
 
   <template id="decision-template">

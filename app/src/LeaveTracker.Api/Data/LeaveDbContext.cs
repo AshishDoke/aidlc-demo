@@ -8,8 +8,16 @@ public class LeaveDbContext(DbContextOptions<LeaveDbContext> options) : DbContex
 
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
 
+    public DbSet<PublicHoliday> PublicHolidays => Set<PublicHoliday>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<PublicHoliday>(h =>
+        {
+            h.Property(x => x.Name).IsRequired().HasMaxLength(500);
+            h.HasIndex(x => x.Date).IsUnique();
+        });
+
         modelBuilder.Entity<Employee>(e =>
         {
             e.Property(x => x.Name).IsRequired().HasMaxLength(100);

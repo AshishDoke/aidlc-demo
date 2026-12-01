@@ -142,6 +142,7 @@ public class SeedTests
             var earliest = r.Type == LeaveType.Sick ? today.AddDays(-7) : today;
             Assert.True(r.FirstDay >= earliest, $"{r.FirstDay} starts too early for {r.Type} on {today}.");
             Assert.InRange(LeaveRequestService.DaysCovered(r.FirstDay, r.LastDay), 1, 10);
+            Assert.InRange(r.WorkingDays, 1, 10); // LT-006: stored working days follow the 10-working-day rule
             var days = Enumerable.Range(0, LeaveRequestService.DaysCovered(r.FirstDay, r.LastDay)).Select(i => r.FirstDay.AddDays(i));
             Assert.Contains(days, d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
         });

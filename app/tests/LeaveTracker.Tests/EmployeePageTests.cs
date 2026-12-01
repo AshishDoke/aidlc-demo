@@ -136,6 +136,7 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
     [InlineData("/js/identity.js", "text/javascript")]
     [InlineData("/js/format.js", "text/javascript")]
     [InlineData("/js/employee.js", "text/javascript")]
+    [InlineData("/js/holidays.js", "text/javascript")]
     public async Task Static_assets_are_served_with_correct_types(string path, string mediaType)
     {
         var response = await _client.GetAsync(path);
@@ -181,7 +182,7 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
     public async Task Frontend_uses_no_external_urls_or_innerHTML()
     {
         var files = new Dictionary<string, string>();
-        foreach (var path in new[] { "/", "/css/site.css", "/js/api.js", "/js/identity.js", "/js/format.js", "/js/employee.js" })
+        foreach (var path in new[] { "/", "/css/site.css", "/js/api.js", "/js/identity.js", "/js/format.js", "/js/employee.js", "/js/holidays.js" })
         {
             files[path] = await GetTextAsync(path);
         }
@@ -213,6 +214,38 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
             Assert.Contains($"{field}: '{id}'", js);
             Assert.Contains($"id=\"{id}-error\"", html);
         }
+    }
+
+    // LT-006 AC1/AC6: an "Upcoming public holidays" card, filled from the upcoming route without needing a picked person,
+    // with an empty-state text and an error slot. LT-006 AC3: no way to change the holiday list on this page.
+    [Fact]
+    public async Task Page_has_upcoming_public_holidays_card()
+    {
+        var html = await PageAsync();
+
+        Assert.Contains("<h2 id=\"holidays-heading\">Upcoming public holidays</h2>", html);
+        Assert.Contains(" hidden", TagWithId(html, "holiday-list"));
+        Assert.Contains("There are no upcoming public holidays.", html);
+        Assert.Contains("role=\"alert\"", TagWithId(html, "holidays-error"));
+        Assert.DoesNotContain("holiday-form", html);
+
+        var js = await GetTextAsync("/js/employee.js");
+        Assert.Contains("import { showUpcoming } from './holidays.js';", js);
+        Assert.Matches("start\\(\\) \\{[^}]*showUpcoming\\(\\);", js); // called on load, before the picker is resolved
+
+        var holidays = await GetTextAsync("/js/holidays.js");
+        Assert.Contains("'/api/holidays/upcoming'", holidays);
+        Assert.Contains("item.textContent = holidayText(h)", holidays);
+    }
+
+    // LT-006: holiday dates are shown with their weekday, worked out without a time-zone shift.
+    [Fact]
+    public async Task Holiday_dates_show_the_weekday()
+    {
+        var format = await GetTextAsync("/js/format.js");
+
+        Assert.Contains("export function formatDayWithWeekday(isoDay)", format);
+        Assert.Contains("getUTCDay()", format);
     }
 
     // AC10: keyboard focus is always visible.

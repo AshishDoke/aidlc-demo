@@ -9,13 +9,13 @@ public sealed record NewLeaveRequest(int EmployeeId, DateOnly? FirstDay, DateOnl
 /// <summary>
 /// The only way to add leave requests and record decisions. Enforces the LT-001 rules for keeping requests,
 /// the LT-002 rules for asking (self only) and deciding (own team, pending only, rejection needs a reason),
-/// and the LT-005 HR rules for asking (not in the past, at most 10 days, no overlap, not only a weekend).
+/// and the HR rules for asking (LT-005: not in the past, no overlap; LT-006: at most 10 working days, not only weekends or holidays).
 /// </summary>
 public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock = null)
 {
     public const int TextMaxLength = 500;
 
-    /// <summary>LT-005 rule 3: the longest request, in calendar days (days covered).</summary>
+    /// <summary>The longest request, in working days (LT-006; LT-005 counted calendar days).</summary>
     public const int MaxDays = 10;
 
     /// <summary>LT-005 rule 1: how many days back sick leave may start.</summary>
@@ -28,6 +28,24 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
 
     /// <summary>Calendar days from first to last day, both included (a single day is 1).</summary>
     public static int DaysCovered(DateOnly firstDay, DateOnly lastDay) => lastDay.DayNumber - firstDay.DayNumber + 1;
+
+    /// <summary>
+    /// LT-006: days from first to last day (both included) that are neither a Saturday, a Sunday nor in <paramref name="holidays"/>.
+    /// A holiday on a weekend is not counted twice.
+    /// </summary>
+    public static int CountWorkingDays(DateOnly firstDay, DateOnly lastDay, IReadOnlySet<DateOnly> holidays)
+    {
+        var count = 0;
+        for (var day = firstDay; day <= lastDay; day = day.AddDays(1))
+        {
+            if (!IsWeekend(day) && !holidays.Contains(day))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     /// <summary>All requests of one employee, any state, most recently made first (Q5: descending id = insertion order).</summary>
     public Task<List<LeaveRequest>> GetForEmployeeAsync(int employeeId, CancellationToken ct = default) =>
@@ -111,7 +129,8 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
             errors.Add("reason", $"Reason must be {TextMaxLength} characters or fewer.");
         }
 
-        CheckHrRules(input, today ?? Today(), errors);
+        var holidays = await HolidaysBetweenAsync(input.FirstDay, input.LastDay, ct);
+        CheckHrRules(input, today ?? Today(), holidays, errors);
         await CheckOverlapAsync(input, errors, ct);
 
         errors.ThrowIfAny();
@@ -121,6 +140,8 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
             EmployeeId = input.EmployeeId,
             FirstDay = input.FirstDay!.Value,
             LastDay = input.LastDay!.Value,
+            // LT-006 rule 6: counted once, with the holiday list as it is now, and never recalculated.
+            WorkingDays = CountWorkingDays(input.FirstDay!.Value, input.LastDay!.Value, holidays),
             Type = input.Type!.Value,
             Reason = reason,
             Status = LeaveStatus.Pending,
@@ -130,11 +151,26 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         return request;
     }
 
+    /// <summary>The public holidays between the two days (both included). Empty when the dates are missing or reversed.</summary>
+    private async Task<IReadOnlySet<DateOnly>> HolidaysBetweenAsync(DateOnly? firstDay, DateOnly? lastDay, CancellationToken ct)
+    {
+        if (firstDay is not { } first || lastDay is not { } last || last < first)
+        {
+            return new HashSet<DateOnly>();
+        }
+
+        var dates = await db.PublicHolidays.AsNoTracking()
+            .Where(h => h.Date >= first && h.Date <= last)
+            .Select(h => h.Date)
+            .ToListAsync(ct);
+        return dates.ToHashSet();
+    }
+
     /// <summary>
-    /// LT-005 HR rules checked when asking for leave: not in the past (sick leave up to 7 days late), at most 10 days,
-    /// and not only on a weekend. Every broken rule is added, so all of them are reported together.
+    /// HR rules checked when asking for leave: not in the past (sick leave up to 7 calendar days late, LT-005), at most 10 working days,
+    /// and not only on weekends or public holidays (both LT-006). Every broken rule is added, so all of them are reported together.
     /// </summary>
-    private static void CheckHrRules(NewLeaveRequest input, DateOnly today, RuleErrors errors)
+    private static void CheckHrRules(NewLeaveRequest input, DateOnly today, IReadOnlySet<DateOnly> holidays, RuleErrors errors)
     {
         if (input.FirstDay is { } start && start < today)
         {
@@ -156,17 +192,18 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
             return; // missing or reversed dates are reported by the basic checks
         }
 
-        var days = DaysCovered(first, last);
-        if (days > MaxDays)
+        var workingDays = CountWorkingDays(first, last, holidays);
+        if (workingDays > MaxDays)
         {
-            errors.Add("lastDay", $"A request can be at most {MaxDays} days long. This one is {days} days ({first:yyyy-MM-dd} to {last:yyyy-MM-dd}).");
+            errors.Add(
+                "lastDay",
+                $"A request can be at most {MaxDays} working days long. This one has {workingDays} working days ({first:yyyy-MM-dd} to {last:yyyy-MM-dd}).");
         }
 
-        // Only one or two days can be all weekend (a Saturday, a Sunday, or Saturday to Sunday).
-        if (days <= 2 && IsWeekend(first) && IsWeekend(last))
+        if (workingDays == 0)
         {
-            var which = days == 1 ? $"{first:yyyy-MM-dd} is a {first.DayOfWeek}." : $"{first:yyyy-MM-dd} to {last:yyyy-MM-dd} is a Saturday and Sunday.";
-            errors.Add("firstDay", $"A request that falls only on a weekend isn't allowed. {which}");
+            var which = first == last ? $"{first:yyyy-MM-dd} is not a working day." : $"{first:yyyy-MM-dd} to {last:yyyy-MM-dd} has no working days.";
+            errors.Add("firstDay", $"A request that falls only on weekends or public holidays isn't allowed. {which}");
         }
     }
 
