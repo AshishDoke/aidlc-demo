@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "engine": "1.2.0",
+  "req_id": "LT-007",
+  "title": "Change landing page title to Employee Leave Tracker",
+  "source": {
+    "type": "file",
+    "path": "requirements/LT-007.md",
+    "title": "Change landing page title to Employee Leave Tracker",
+    "depends_on": [
+      "LT-003"
+    ],
+    "profile": "quick",
+    "sha256": "sha256:b08584a48cb24bbfd789307b3bceec10b807dbbc21be7b5555598248d90b6f25"
+  },
+  "depends_on": [
+    "LT-003"
+  ],
+  "branch": "aidlc/LT-007",
+  "base_branch": "main",
+  "base_sha": "a8583cb6dfb089074a0505a82199d704d1a83285",
+  "profile": "quick",
+  "stages": [
+    "ANALYZE",
+    "PLAN",
+    "IMPLEMENT",
+    "TEST",
+    "REVIEW",
+    "G3",
+    "MR",
+    "DONE"
+  ],
+  "stage": "DONE",
+  "status": "DONE",
+  "created_at": "2026-12-09T09:26:34Z",
+  "attempts": {},
+  "artifacts": {
+    "INTAKE": {
+      "path": "requirement.md",
+      "sha256": "sha256:74e53ca298716fdb0cdf768b4b788fedae31eb6fbf2e9a60057bcf182f52d02e"
+    },
+    "ANALYZE": {
+      "path": "spec.md",
+      "sha256": "sha256:e15a8813512a0e9a3f59ebb880da10610a1cb2cf69defdde7e8602d5b1e1f286"
+    },
+    "PLAN": {
+      "path": "plan.md",
+      "sha256": "sha256:c77d202a8a7fb6af4fe770d39e4ad5effa0c7a50f236a8c859a3146db0b3522b"
+    },
+    "IMPLEMENT": {
+      "path": "implementation-notes.md",
+      "sha256": "sha256:c099a1dd9a2bb15a6c893c32fa64ae93add9b7d72e9c4894e19f10f213a1d71d",
+      "head": "fa3306dd0143119551b4b019c578ffa9bd1c2019"
+    },
+    "TEST": {
+      "path": "test-report.md",
+      "sha256": "sha256:6c05c868b6ba5f4f7dacad557efb9e4f191a3b265c266a42cac4deacf61972c0",
+      "head": "fa3306dd0143119551b4b019c578ffa9bd1c2019"
+    },
+    "REVIEW": {
+      "path": "review.md",
+      "sha256": "sha256:4a9b00700c529d15d4570b1f1b69ce6fe1110f5e6a96bde57472509a475af24c",
+      "head": "fa3306dd0143119551b4b019c578ffa9bd1c2019"
+    },
+    "MR": {
+      "path": "mr.md",
+      "sha256": "sha256:dff491abad9b08eeafe5fd5917a74739d6d4986f474cf6fde97a57e765447fe5"
+    }
+  },
+  "updated_at": "2026-12-09T10:21:45Z",
+  "last_test": {
+    "command": "dotnet test app/LeaveTracker.sln",
+    "exit_code": 0,
+    "at": "2026-12-09T09:41:04Z",
+    "log_sha256": "sha256:83fb8919c59c38387587fad8c8f8ca3588b318d79cb47af83993fe3040c42f20"
+  },
+  "completed_at": "2026-12-09T10:21:45Z"
+}
