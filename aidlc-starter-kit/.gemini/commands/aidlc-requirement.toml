@@ -1,0 +1,16 @@
+# Invoked via: /aidlc-requirement <one-line idea>
+description = "Interview the user and write a draft AIDLC requirement to drafts/requirements/<ID>.md."
+prompt = """
+# AIDLC requirement interview (Gemini CLI adapter)
+
+The user's idea: {{args}}
+
+Read `.claude/skills/aidlc-requirement/SKILL.md` and follow it exactly. It is the shared instruction file for this
+command (it lives under `.claude/` but is not specific to Claude). Where it mentions a question dialog tool, ask in
+plain chat text instead.
+
+Hard rules (repeated here because they matter most):
+- Write only `drafts/requirements/<ID>.md`. Never write in `requirements/` and never start an AIDLC run.
+- The only engine commands you may run are `python tools/aidlc/aidlc.py status` and `python tools/aidlc/aidlc.py routes`.
+- Suggest a route with a reason, but the human who commits the requirement decides it.
+"""

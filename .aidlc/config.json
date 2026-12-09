@@ -19,6 +19,23 @@
     "max_tasks": 12
   },
 
+  "default_profile": "full",
+  "profiles": {
+    "full": {
+      "description": "Every stage and all three human gates. For new features, new roles or permissions, money, personal data, security, or changes to existing rules or data.",
+      "stages": ["ANALYZE", "G1", "DESIGN", "G2", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"]
+    },
+    "quick": {
+      "description": "Specify, plan and build with one human gate (G3) before the merge request. For small, low-risk changes to existing behaviour: a wording or label change, one rule tweak, a small addition to one screen, a bug fix.",
+      "stages": ["ANALYZE", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"],
+      "limits": {
+        "max_files_changed": 5,
+        "max_lines_changed": 300,
+        "max_tasks": 4
+      }
+    }
+  },
+
   "required_sections": {
     "ANALYZE":   ["Overview", "Requirement", "Scope", "Acceptance criteria", "Out of scope", "Open questions"],
     "DESIGN":    ["Context", "Approach", "Affected files", "Data", "Risks", "Test strategy"],

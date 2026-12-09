@@ -2,6 +2,7 @@
 id: XX-000
 title: Short name of the change, in business words
 depends_on: []        # optional: IDs that must be finished first. Leave empty if unsure; the AI will suggest.
+profile: full         # route: full (all three approvals) or quick (small, low-risk; one approval). See README.md.
 priority: medium
 owner: product
 ---

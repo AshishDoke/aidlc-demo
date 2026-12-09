@@ -1,7 +1,7 @@
 # AGENTS.md: rules for every AI agent in this repository
 
-This file is read by Claude Code (via CLAUDE.md), GitHub Copilot (via .github/copilot-instructions.md)
-and other agents such as Codex. It is the shared contract.
+This file is read by Claude Code (via CLAUDE.md), GitHub Copilot (via .github/copilot-instructions.md),
+Gemini CLI (via GEMINI.md and `.gemini/settings.json`) and other agents such as Codex. It is the shared contract.
 
 ## What this repo is
 - `app/`: the **Team Leave Tracker** demo application (.NET 8 minimal API + SQLite + vanilla JS).
@@ -13,12 +13,15 @@ and other agents such as Codex. It is the shared contract.
 Use the AIDLC workflow. Do not hand-code features outside it:
 - Claude Code: `/aidlc-run LT-001`
 - GitHub Copilot (agent mode): run the prompt `/aidlc-run` and give `LT-001`
+- Gemini CLI (started from the repository root): `/aidlc-run LT-001`
 
-Both follow `.aidlc/skills/orchestrator.md`. The engine `tools/aidlc/aidlc.py` decides stages, checks
+All of them follow `.aidlc/skills/orchestrator.md`. The engine `tools/aidlc/aidlc.py` decides stages, checks
 and gates. The agent does the stage work.
 
 ## Non-negotiable rules
-1. **Humans approve, AI never does.** Never run `aidlc.py approve|reject|unblock|unlock|halt|unhalt`.
+1. **Humans approve, AI never does.** Never run `aidlc.py approve|reject|reroute|unblock|unlock|halt|unhalt`.
+   Humans also choose a run's **route** (`profile:` in the requirement, or `reroute`). Never choose, change or
+   work around it; if the work outgrows the route, stop and tell the user.
 2. **Only the engine writes AIDLC state.** Never edit `.aidlc/runs/**` except the stage output artifact the
    engine gave you. Never edit `.aidlc/records/**`.
 3. **Stay in scope.** In IMPLEMENT and TEST, only touch files matching the approved plan's `allowed_files`.

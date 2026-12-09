@@ -1,0 +1,19 @@
+# Governance files need approval from the AIDLC owners. Replace the @groups with real GitLab users or groups.
+# (On GitHub, move this file to .github/CODEOWNERS and drop the [section] headers.)
+[AIDLC governance]
+/.aidlc/            @aidlc-owners
+/tools/aidlc/       @aidlc-owners
+/.claude/           @aidlc-owners
+/.gemini/           @aidlc-owners
+/.github/           @aidlc-owners
+/.githooks/         @aidlc-owners
+/.gitlab-ci.yml     @aidlc-owners
+/AGENTS.md          @aidlc-owners
+/CLAUDE.md          @aidlc-owners
+/GEMINI.md          @aidlc-owners
+# A requirement's `profile:` (route) decides how many human gates its run has, so a tech lead should
+# approve requirement commits too. Add your tech-lead group and require approval from both in GitLab.
+/requirements/      @product-owners
+
+[Application]
+/src/               @app-developers

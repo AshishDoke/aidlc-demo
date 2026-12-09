@@ -9,13 +9,13 @@ The engine is the ONLY component allowed to:
   * append to the hash-chained audit log
   * seal a finished run into .aidlc/records/<ID>/
 
-AI assistants (Claude Code, GitHub Copilot) call it from the terminal and do the
+AI assistants (Claude Code, GitHub Copilot, Gemini CLI) call it from the terminal and do the
 creative work in between. The engine never calls an LLM.
 
 Zero third-party dependencies. Python 3.9+. Works on Windows, macOS, Linux.
 
-AI-facing commands (print JSON):   next, complete, check, log, status --json
-Human-only commands (need a TTY):  approve, reject, unblock, unlock, halt, unhalt
+AI-facing commands (print JSON):   next, complete, check, log, trace, routes, status --json
+Human-only commands (need a TTY):  approve, reject, reroute, unblock, unlock, halt, unhalt
 Hook / CI commands:                guard, hook-log, verify
 """
 from __future__ import annotations
@@ -36,7 +36,11 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.2.0"
+
+# Environment variables set by AI agent shells: Claude Code sets CLAUDECODE, Gemini CLI sets GEMINI_CLI
+# in run_shell_command. AIDLC_AGENT is for any other client (set it in the agent's terminal profile).
+AGENT_ENV_VARS = ("CLAUDECODE", "GEMINI_CLI", "AIDLC_AGENT")
 
 # ----------------------------------------------------------------------------
 # Lifecycle definition
@@ -60,6 +64,10 @@ INPUTS = {
     "MR": ["spec.md", "design.md", "plan.md", "test-report.md", "review.md"],
 }
 OPEN_STATUSES = {"PENDING", "IN_PROGRESS", "REWORK"}
+# Stages a route (profile) may never drop: the spec anchors the ACs, the plan is the scope fence,
+# the engine runs the tests, and a human always sees the code (G3) before the merge request.
+MANDATORY_STAGES = ["ANALYZE", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"]
+CONTEXT_FILES = ["project.md", "principles.md"]  # .aidlc/context/ files every stage reads
 
 
 # ----------------------------------------------------------------------------
@@ -168,6 +176,80 @@ def policy() -> dict:
     if pol is None:
         raise AidlcError("Missing .aidlc/policies/guardrails.json")
     return pol
+
+
+# ----------------------------------------------------------------------------
+# Routes (profiles): which stages and gates a run goes through
+# ----------------------------------------------------------------------------
+def profiles() -> dict:
+    return config().get("profiles") or {"full": {"stages": STAGES[:-1]}}
+
+
+def default_profile() -> str:
+    return config().get("default_profile") or "full"
+
+
+def validate_stages(stages: list) -> list[str]:
+    errs = []
+    unknown = [s for s in stages if s not in STAGES[:-1]]
+    if unknown:
+        errs.append(f"unknown stages {unknown}")
+    if len(set(stages)) != len(stages):
+        errs.append("a stage is listed twice")
+    order = [STAGES.index(s) for s in stages if s in STAGES]
+    if order != sorted(order):
+        errs.append("stages must keep the lifecycle order " + " > ".join(STAGES[:-1]))
+    missing = [s for s in MANDATORY_STAGES if s not in stages]
+    if missing:
+        errs.append(f"stages that can never be skipped are missing: {missing}")
+    if ("DESIGN" in stages) != ("G2" in stages):
+        errs.append("DESIGN and G2 go together: list both or neither")
+    return errs
+
+
+def resolve_profile(name: Optional[str]) -> tuple[str, list[str]]:
+    """Route name -> (name, stages incl. DONE). Raises on unknown or invalid routes."""
+    name = (name or "").strip() or default_profile()
+    profs = profiles()
+    if name not in profs:
+        raise AidlcError(f"Unknown route (profile) '{name}'. Routes defined in .aidlc/config.json: "
+                         f"{', '.join(sorted(profs))}")
+    stages = list(profs[name].get("stages") or [])
+    errs = validate_stages(stages)
+    if errs:
+        raise AidlcError(f"Route '{name}' in .aidlc/config.json is invalid: " + "; ".join(errs))
+    return name, stages + ["DONE"]
+
+
+def run_stages(st: dict) -> list[str]:
+    return st.get("stages") or STAGES  # runs created before routes existed use the full lifecycle
+
+
+def run_profile(st: dict) -> str:
+    return st.get("profile") or "full"
+
+
+def run_limits(st: dict) -> dict:
+    limits = dict(config().get("limits", {}))
+    limits.update(profiles().get(run_profile(st), {}).get("limits", {}))
+    return limits
+
+
+def scan_opts(st: dict) -> dict:
+    return {"limits": run_limits(st), "route": run_profile(st)}
+
+
+def route_notes(st: dict, stage: str) -> list[str]:
+    stages, notes = run_stages(st), []
+    if stage == "ANALYZE" and "G1" not in stages:
+        notes.append("This route has no human G1. Before completing ANALYZE, ask the user the open questions "
+                     "that change behaviour (the clarify step in the skill) and record the answers in spec.md.")
+    if stage == "PLAN" and "DESIGN" not in stages:
+        notes.append("This route has no DESIGN stage. plan.md must also contain a '## Affected files' section "
+                     "(exact paths and the change to each), and allowed_files must match it.")
+    if stage == "REVIEW" and "G2" not in stages:
+        notes.append("No design was approved by a human on this route. Review the approach as well as the code.")
+    return notes
 
 
 def redact(value):
@@ -378,7 +460,7 @@ def parse_front_matter(text: str) -> dict:
         if ":" not in line:
             continue
         k, v = line.split(":", 1)
-        v = v.strip()
+        v = re.sub(r"\s+#.*$", "", v.strip()).strip()  # drop trailing YAML comments
         if v.startswith("[") and v.endswith("]"):
             meta[k.strip()] = [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
         else:
@@ -417,8 +499,10 @@ def resolve_source(req: str) -> tuple[str, dict]:
     if path.exists():
         text = path.read_text(encoding="utf-8")
         meta = parse_front_matter(text)
+        deps = meta.get("depends_on") or []
         return text, {"type": "file", "path": rel(path), "title": meta.get("title", req),
-                      "depends_on": meta.get("depends_on", []) or []}
+                      "depends_on": deps if isinstance(deps, list) else [deps],
+                      "profile": meta.get("profile") or None}
     if cfg.get("jira", {}).get("enabled"):
         return fetch_jira(req)
     raise AidlcError(f"No requirement found for {req}: expected {rel(path)} "
@@ -491,7 +575,8 @@ def tasks_status(st: dict, plan: dict) -> tuple[list[str], list[str]]:
 # Guardrail scan (shared by complete, check, verify)
 # ----------------------------------------------------------------------------
 def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
-                   require_clean: bool = True) -> dict:
+                   require_clean: bool = True, limits: Optional[dict] = None,
+                   route: Optional[str] = None) -> dict:
     pol, cfg = policy(), config()
     record_glob = [f".aidlc/records/{req}/**"]
     files = changed_files(base, head)
@@ -507,13 +592,16 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
                                "detail": "governance/protected file changed by AI run"})
         elif not path_match(f, allowed):
             violations.append({"rule": "scope", "file": f, "detail": "file not in plan allowed_files"})
-    limits = cfg.get("limits", {})
+    limits = cfg.get("limits", {}) if limits is None else limits
+    hint = (f" (limit of route '{route}'; if the change really needs to be bigger, a human can move the run "
+            f"to a larger route: python tools/aidlc/aidlc.py reroute {req} <route> --reason \"...\")") if route else ""
     loc = lines_changed(base, head)
     scoped = [f for f in files if not path_match(f, record_glob)]
     if len(scoped) > limits.get("max_files_changed", 10 ** 9):
-        violations.append({"rule": "max-files", "detail": f"{len(scoped)} files > {limits['max_files_changed']}"})
+        violations.append({"rule": "max-files",
+                           "detail": f"{len(scoped)} files > {limits['max_files_changed']}{hint}"})
     if loc > limits.get("max_lines_changed", 10 ** 9):
-        violations.append({"rule": "max-lines", "detail": f"{loc} lines > {limits['max_lines_changed']}"})
+        violations.append({"rule": "max-lines", "detail": f"{loc} lines > {limits['max_lines_changed']}{hint}"})
     for f, line in added_lines(base, head):
         if path_match(f, record_glob):
             continue
@@ -582,12 +670,15 @@ def check_source_drift(st: dict) -> Optional[str]:
     text = path.read_text(encoding="utf-8")
     if sha_text(text) == src["sha256"]:
         return None
+    profile, stages = resolve_profile(parse_front_matter(text).get("profile"))
     src["sha256"] = write_requirement(st["req_id"], text, src)
+    src["profile"] = parse_front_matter(text).get("profile") or None
     save_approvals(st["req_id"], {})
+    st["profile"], st["stages"] = profile, stages
     st["stage"], st["status"] = "ANALYZE", "REWORK"
     save_state(st)
-    audit(st["req_id"], "engine", "source.changed", path=src["path"], new_sha256=src["sha256"])
-    return "Requirement source changed since intake: approvals cleared, back to ANALYZE"
+    audit(st["req_id"], "engine", "source.changed", path=src["path"], new_sha256=src["sha256"], profile=profile)
+    return f"Requirement source changed since intake: approvals cleared, back to ANALYZE (route '{profile}')"
 
 
 # ----------------------------------------------------------------------------
@@ -598,6 +689,7 @@ def init_run(req: str, args) -> dict:
     if not re.match(cfg.get("id_pattern", r"^[A-Za-z0-9-]+$"), req):
         raise AidlcError(f"Invalid requirement id '{req}' (pattern {cfg.get('id_pattern')})")
     text, source = resolve_source(req)
+    profile, stages = resolve_profile(source.get("profile"))
     base = cfg.get("base_branch", "main")
     for dep in source.get("depends_on", []):
         if not dependency_merged(dep, base):
@@ -618,12 +710,14 @@ def init_run(req: str, args) -> dict:
     st = {"schema": 1, "engine": ENGINE_VERSION, "req_id": req, "title": source.get("title", req),
           "source": source, "depends_on": source.get("depends_on", []),
           "branch": branch, "base_branch": base, "base_sha": base_sha,
-          "stage": "ANALYZE", "status": "PENDING", "created_at": now(),
+          "profile": profile, "stages": stages,
+          "stage": stages[0], "status": "PENDING", "created_at": now(),
           "attempts": {}, "artifacts": {"INTAKE": {"path": "requirement.md",
                                                     "sha256": sha_file(artifact(req, "requirement.md"))}}}
     save_state(st)
     save_approvals(req, {})
-    audit(req, "engine", "run.created", branch=branch, base_sha=base_sha, source=source)
+    audit(req, "engine", "run.created", branch=branch, base_sha=base_sha, source=source,
+          profile=profile, stages=stages[:-1])
     audit(req, "engine", "stage.complete", stage="INTAKE", output="requirement.md",
           sha256=st["artifacts"]["INTAKE"]["sha256"], initiated_by=ai_actor(args))
     return st
@@ -678,9 +772,10 @@ def cmd_next(args) -> int:
     set_active(req)
 
     inputs = [rel(artifact(req, n)) for n in INPUTS[stage] if artifact(req, n).exists()]
-    ctx = aidlc_dir() / "context" / "project.md"
-    if ctx.exists():
-        inputs.append(rel(ctx))
+    for name in CONTEXT_FILES:
+        ctx = aidlc_dir() / "context" / name
+        if ctx.exists():
+            inputs.append(rel(ctx))
     fb = artifact(req, "feedback.md")
     if fb.exists():
         inputs.append(rel(fb))
@@ -690,7 +785,8 @@ def cmd_next(args) -> int:
            "template": f".aidlc/templates/{OUTPUTS[stage]}" if (aidlc_dir() / "templates" / OUTPUTS[stage]).exists() else None,
            "inputs": inputs, "output": rel(artifact(req, OUTPUTS[stage])),
            "branch": st["branch"], "notices": notices,
-           "then": f"python tools/aidlc/aidlc.py complete {req} --stage {stage} --client <claude-code|copilot>"}
+           "profile": run_profile(st), "route": [s for s in run_stages(st) if s != "DONE"],
+           "then": f"python tools/aidlc/aidlc.py complete {req} --stage {stage} --client <claude-code|copilot|gemini-cli>"}
     if stage in ("IMPLEMENT", "TEST"):
         plan = load_plan(req)
         done, remaining = tasks_status(st, plan)
@@ -700,6 +796,9 @@ def cmd_next(args) -> int:
                     "test_command": plan.get("test_command") or config().get("test_command")})
     if stage == "REVIEW":
         out["self_check"] = f"python tools/aidlc/aidlc.py check {req}"
+    notes = route_notes(st, stage)
+    if notes:
+        out["route_notes"] = notes
     out["allowed_paths"] = allowed
     if st["status"] == "REWORK" and fb.exists():
         out["message"] = "REWORK: address the human feedback in feedback.md before completing."
@@ -745,6 +844,9 @@ def checks_for(st: dict, stage: str) -> list[str]:
             plan = load_plan(req)
         except AidlcError as exc:
             return errors + [str(exc)]
+        if "DESIGN" not in run_stages(st):
+            errors += [e + " (this route has no DESIGN, so the plan lists the affected files)"
+                       for e in missing_sections(out_path, ["Affected files"])]
         tasks = plan.get("tasks") or []
         allowed = plan.get("allowed_files") or []
         if not tasks:
@@ -763,8 +865,12 @@ def checks_for(st: dict, stage: str) -> list[str]:
         covered = {a for t in tasks for a in (t.get("covers") or [])}
         if spec_acs - covered:
             errors.append(f"plan: acceptance criteria not covered by any task: {sorted(spec_acs - covered)}")
-        if len(tasks) > cfg.get("limits", {}).get("max_tasks", 12):
-            errors.append("plan: too many tasks; split the requirement")
+        if covered - spec_acs:
+            errors.append(f"plan: tasks cover acceptance criteria that are not in spec.md: {sorted(covered - spec_acs)}")
+        max_tasks = run_limits(st).get("max_tasks", 12)
+        if len(tasks) > max_tasks:
+            errors.append(f"plan: too many tasks ({len(tasks)} > {max_tasks} on route '{run_profile(st)}'); "
+                          f"split the requirement, or a human moves the run to a larger route")
 
     elif stage == "IMPLEMENT":
         plan = load_plan(req)
@@ -775,12 +881,12 @@ def checks_for(st: dict, stage: str) -> list[str]:
         for t in plan.get("tasks", []):
             if t["id"] not in notes:
                 errors.append(f"implementation-notes.md: no entry for {t['id']}")
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []))
+        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
 
     elif stage == "TEST":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []))
+        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         cmd = plan.get("test_command") or cfg.get("test_command")
         log_path = artifact(req, "test-output.log")
@@ -803,7 +909,7 @@ def checks_for(st: dict, stage: str) -> list[str]:
 
     elif stage == "REVIEW":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []))
+        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
         write_json_atomic(artifact(req, "guardrail-report.json"), {"at": now(), "head": head_sha(), **scan})
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         if not st.get("last_test") or st["last_test"].get("exit_code") != 0:
@@ -819,7 +925,8 @@ def checks_for(st: dict, stage: str) -> list[str]:
 
 
 def advance(st: dict) -> None:
-    nxt = STAGES[STAGES.index(st["stage"]) + 1]
+    stages = run_stages(st)
+    nxt = stages[stages.index(st["stage"]) + 1]
     st["stage"] = nxt
     st["status"] = "AWAITING_APPROVAL" if nxt in GATES else "PENDING"
 
@@ -908,7 +1015,7 @@ def cmd_complete(args) -> int:
 # ----------------------------------------------------------------------------
 def require_human(cmd: str) -> None:
     """Best-effort barrier against an AI agent running human-only commands."""
-    if os.environ.get("CLAUDECODE") or os.environ.get("AIDLC_AGENT"):
+    if any(os.environ.get(v) for v in AGENT_ENV_VARS):
         raise AidlcError(f"'{cmd}' is human-only and cannot run inside an AI agent session.")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise AidlcError(f"'{cmd}' must be run interactively by a human in a terminal.")
@@ -997,6 +1104,69 @@ def cmd_unblock(args) -> int:
     return 0
 
 
+def place_on_route(st: dict, stages: list[str], approvals: dict) -> tuple[str, str]:
+    """Where a run lands on a new route: the first unmet stage or gate behind it, else where it is,
+    else the next stage the new route has."""
+    cur = STAGES.index(st["stage"])
+    for s in stages:
+        if STAGES.index(s) >= cur:
+            break
+        if s in GATES:
+            ap = approvals.get(s)
+            if not ap or ap.get("decision") != "APPROVED":
+                return s, "AWAITING_APPROVAL"
+        elif s not in st.get("artifacts", {}):
+            return s, "PENDING"
+    if st["stage"] in stages:
+        return st["stage"], st["status"]
+    for s in stages:
+        if STAGES.index(s) > cur:
+            return s, ("AWAITING_APPROVAL" if s in GATES else "PENDING")
+    raise AidlcError("The new route has no stage after the current one.")
+
+
+def do_reroute(req: str, profile: str, reason: str, ask: Callable[[str], str] = input,
+               interactive: bool = True) -> dict:
+    if interactive:
+        require_human("reroute")
+    if not (reason or "").strip():
+        raise AidlcError("--reason is required: say why this run needs a different route.")
+    st = load_state(req)
+    if st["stage"] == "DONE":
+        raise AidlcError(f"{req} is DONE and sealed. It cannot be rerouted.")
+    name, stages = resolve_profile(profile)
+    old = run_profile(st)
+    if name == old and stages == run_stages(st):
+        raise AidlcError(f"{req} is already on route '{name}'.")
+    target, status = place_on_route(st, stages, load_approvals(req))
+    if interactive:
+        old_gates = [s for s in run_stages(st) if s in GATES]
+        new_gates = [s for s in stages if s in GATES]
+        print(f"\n=== {req}: change route ===")
+        print(f"Route  : {old} -> {name}")
+        print(f"Stages : {' > '.join(s for s in stages if s != 'DONE')}")
+        print(f"Gates  : {','.join(old_gates)} -> {','.join(new_gates)}")
+        print(f"Run    : {st['stage']}/{st['status']} -> {target}/{status}")
+        print(f"Reason : {reason}")
+    if ask("Type REROUTE to confirm: ").strip() != "REROUTE":
+        raise AidlcError("Not confirmed. Nothing changed.")
+    from_stage = st["stage"]
+    st["profile"], st["stages"], st["stage"], st["status"] = name, stages, target, status
+    save_state(st)
+    audit(req, f"human:{git_user()}", "run.rerouted", from_profile=old, to_profile=name,
+          from_stage=from_stage, to_stage=target, reason=reason)
+    if status == "AWAITING_APPROVAL":
+        audit(req, "engine", "gate.requested", gate=target)
+    return st
+
+
+def cmd_reroute(args) -> int:
+    st = do_reroute(args.req, args.profile, args.reason or "")
+    print(f"\nRerouted {args.req} to '{st['profile']}'. It is now at {st['stage']} ({st['status']}). "
+          f"Resume with: /aidlc-run {args.req}")
+    return 0
+
+
 def cmd_unlock(args) -> int:
     require_human("unlock")
     p = run_dir(args.req) / ".lock"
@@ -1029,7 +1199,7 @@ def cmd_unhalt(args) -> int:
 def cmd_check(args) -> int:
     st = load_state(args.req)
     plan = load_plan(args.req)
-    scan = guardrail_scan(args.req, st["base_sha"], plan.get("allowed_files", []))
+    scan = guardrail_scan(args.req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
     return emit({"ok": not scan["violations"], "req": args.req, **scan}, 0 if not scan["violations"] else 1)
 
 
@@ -1046,7 +1216,8 @@ def cmd_status(args) -> int:
     for r in reqs:
         st = load_state(r)
         ap = load_approvals(r)
-        rows.append({"req": r, "title": st["title"], "stage": st["stage"], "status": st["status"],
+        rows.append({"req": r, "title": st["title"], "profile": run_profile(st),
+                     "stage": st["stage"], "status": st["status"],
                      "branch": st["branch"], "approved": sorted(k for k, v in ap.items() if v.get("decision") == "APPROVED"),
                      "updated_at": st["updated_at"]})
     if args.json:
@@ -1056,15 +1227,81 @@ def cmd_status(args) -> int:
     if not rows:
         print("No AIDLC runs yet.")
     for row in rows:
-        print(f"{row['req']:<10} {row['stage']:<10} {row['status']:<18} gates={','.join(row['approved']) or '-':<9} "
-              f"{row['title']}")
+        print(f"{row['req']:<10} {row['profile']:<8} {row['stage']:<10} {row['status']:<18} "
+              f"gates={','.join(row['approved']) or '-':<9} {row['title']}")
     return 0
 
 
+def cmd_routes(args) -> int:
+    out = {}
+    for name, prof in profiles().items():
+        try:
+            _, stages = resolve_profile(name)
+            out[name] = {"description": prof.get("description", ""), "stages": stages[:-1],
+                         "gates": [s for s in stages if s in GATES], "limits": {**config().get("limits", {}),
+                                                                              **prof.get("limits", {})}}
+        except AidlcError as exc:
+            out[name] = {"error": str(exc)}
+    return emit({"ok": True, "default": default_profile(), "routes": out})
+
+
+def cmd_trace(args) -> int:
+    """Read-only traceability: AC -> tasks -> commits -> test report -> review."""
+    req = args.req
+    st = load_state(req)
+    spec = artifact(req, "spec.md")
+    if not spec.exists():
+        raise AidlcError(f"{req} has no spec.md yet; nothing to trace.")
+    acs = ac_ids(spec.read_text(encoding="utf-8"))
+    issues, warnings, plan = [], [], None
+    if artifact(req, "plan.md").exists():
+        try:
+            plan = load_plan(req)
+        except AidlcError as exc:
+            issues.append(str(exc))
+    tasks = (plan or {}).get("tasks") or []
+    head = st["branch"] if git_ok("rev-parse", "--verify", st["branch"]) else "HEAD"
+    subjects = commit_subjects(st["base_sha"], head)
+    committed = {t.get("id") for t in tasks if any(task_commit_tag(req, t.get("id", "")) in s for s in subjects)}
+
+    def text_of(name):
+        p = artifact(req, name)
+        return p.read_text(encoding="utf-8") if p.exists() else None
+
+    report, review = text_of("test-report.md"), text_of("review.md")
+    matrix = []
+    for ac in acs:
+        covering = [t.get("id") for t in tasks if ac in (t.get("covers") or [])]
+        row = {"ac": ac, "tasks": covering, "committed": [t for t in covering if t in committed]}
+        if plan is not None and not covering:
+            issues.append(f"{ac} is not covered by any task in plan.md")
+        for key, text, label in (("in_test_report", report, "test-report.md"), ("in_review", review, "review.md")):
+            if text is not None:
+                row[key] = bool(re.search(rf"\b{ac}\b", text))
+                if not row[key]:
+                    issues.append(f"{ac} is not mentioned in {label}")
+        matrix.append(row)
+    for t in tasks:
+        unknown = [a for a in (t.get("covers") or []) if a not in acs]
+        if unknown:
+            issues.append(f"{t.get('id')} covers {unknown}, which are not in spec.md")
+        if not t.get("covers"):
+            warnings.append(f"{t.get('id')} covers no acceptance criterion")
+    present = sorted(p.name for p in (run_dir(req) / "artifacts").iterdir() if p.is_file())
+    return emit({"ok": not issues, "req": req, "profile": run_profile(st), "stage": st["stage"],
+                 "status": st["status"], "artifacts": present, "acceptance_criteria": acs,
+                 "tasks": [{"id": t.get("id"), "title": t.get("title"), "covers": t.get("covers") or [],
+                            "committed": t.get("id") in committed} for t in tasks],
+                 "matrix": matrix, "issues": issues, "warnings": warnings}, 0 if not issues else 1)
+
+
 # ----------------------------------------------------------------------------
-# Claude Code hooks: guard (PreToolUse) and hook-log (PostToolUse)
+# Agent hooks: guard (Claude PreToolUse / Gemini BeforeTool) and hook-log (PostToolUse / AfterTool).
+# Both clients send {"tool_name": ..., "tool_input": {...}} on stdin; exit 2 + stderr blocks the call.
 # ----------------------------------------------------------------------------
-WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+SHELL_TOOLS = {"Bash", "run_shell_command"}                       # Claude, Gemini
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit",      # Claude
+               "write_file", "replace"}                           # Gemini
 
 
 def guard_decision(payload: dict) -> Optional[str]:
@@ -1073,7 +1310,7 @@ def guard_decision(payload: dict) -> Optional[str]:
     tool = payload.get("tool_name", "")
     tin = payload.get("tool_input", {}) or {}
 
-    if tool == "Bash":
+    if tool in SHELL_TOOLS:
         cmd = tin.get("command", "")
         for pat in pol.get("deny_bash_patterns", []):
             if re.search(pat, cmd):
@@ -1147,6 +1384,34 @@ def cmd_hook_log(args) -> int:
 # ----------------------------------------------------------------------------
 # verify (pre-push hook and CI)
 # ----------------------------------------------------------------------------
+def requirement_profile(text: str) -> Optional[str]:
+    """Route named in a requirement's front matter (tolerates the engine's intake header line)."""
+    text = text.replace("\r\n", "\n")
+    if text.startswith("<!-- AIDLC intake"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+    return parse_front_matter(text).get("profile") or None
+
+
+def sealed_route(req: str, rec: Path, events: list[dict], base_ref: str) -> str:
+    """The route a sealed run must satisfy. Never taken from state.json: it comes from the human-owned
+    requirement (cross-checked against the base branch) plus human 'reroute' events in the audit log."""
+    req_file = rec / "artifacts" / "requirement.md"
+    sealed = requirement_profile(req_file.read_text(encoding="utf-8")) if req_file.exists() else None
+    base_text = git("show", f"{base_ref}:{config().get('requirements_dir', 'requirements')}/{req}.md", check=False)
+    if base_text:
+        on_base = requirement_profile(base_text)
+        if on_base != sealed:
+            raise AidlcError(f"the sealed requirement names route '{sealed or default_profile()}' but "
+                             f"the requirement on {base_ref} names '{on_base or default_profile()}'")
+    route = sealed or default_profile()
+    for e in events:
+        if e.get("action") == "source.changed":
+            route = sealed or default_profile()
+        elif e.get("action") == "run.rerouted" and str(e.get("actor", "")).startswith("human:"):
+            route = e.get("to_profile") or route
+    return route
+
+
 def verify_record(req: str, base_ref: str) -> list[str]:
     rec = records_dir(req)
     errors = [f"record audit: {e}" for e in verify_chain(rec / "audit.jsonl")]
@@ -1154,7 +1419,19 @@ def verify_record(req: str, base_ref: str) -> list[str]:
     st = read_json(rec / "state.json", {}) or {}
     if st.get("stage") != "DONE":
         errors.append("sealed state is not DONE")
-    for gate in ("G1", "G2", "G3"):
+    events = [json.loads(l) for l in (rec / "audit.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] \
+        if (rec / "audit.jsonl").exists() else []
+    try:
+        route = sealed_route(req, rec, events, base_ref)
+        _, stages = resolve_profile(route)
+        required = [s for s in stages if s in GATES]
+    except AidlcError as exc:
+        errors.append(f"route: {exc}")
+        route, required = None, list(GATES)
+    if route and run_profile(st) != route:
+        errors.append(f"sealed state says route '{run_profile(st)}' but the requirement and the human "
+                      f"reroute events say '{route}'")
+    for gate in required:
         ap = approvals.get(gate)
         if not ap or ap.get("decision") != "APPROVED":
             errors.append(f"{gate} approval missing")
@@ -1163,9 +1440,7 @@ def verify_record(req: str, base_ref: str) -> list[str]:
         actual = sha_file(rec / "artifacts" / b["artifact"])
         if actual != b["artifact_sha256"]:
             errors.append(f"{gate}: {b['artifact']} differs from what was approved")
-    events = [json.loads(l) for l in (rec / "audit.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] \
-        if (rec / "audit.jsonl").exists() else []
-    for gate in ("G1", "G2", "G3"):
+    for gate in required:
         if not any(e["action"] == "gate.approve" and e.get("gate") == gate and e["actor"].startswith("human:")
                    for e in events):
             errors.append(f"{gate}: no human gate.approve event in audit log")
@@ -1181,7 +1456,8 @@ def verify_record(req: str, base_ref: str) -> list[str]:
     try:
         plan = load_plan(req, rec / "artifacts")
         base = git("merge-base", base_ref, "HEAD")
-        scan = guardrail_scan(req, base, plan.get("allowed_files", []), require_clean=False)
+        scan = guardrail_scan(req, base, plan.get("allowed_files", []), require_clean=False,
+                              **scan_opts({"profile": route or run_profile(st)}))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
     except AidlcError as exc:
         errors.append(str(exc))
@@ -1206,7 +1482,8 @@ def cmd_verify(args) -> int:
         errors, scope = [f"audit: {e}" for e in verify_chain(run_dir(req) / "audit.jsonl")], "live run"
         st = load_state(req)
         if st["stage"] in ("TEST", "REVIEW", "G3", "MR"):
-            scan = guardrail_scan(req, st["base_sha"], load_plan(req).get("allowed_files", []), require_clean=False)
+            scan = guardrail_scan(req, st["base_sha"], load_plan(req).get("allowed_files", []), require_clean=False,
+                                  **scan_opts(st))
             errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
     else:
         errors, scope = [f"AIDLC branch {branch} has no run or record"], "none"
@@ -1228,7 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def ai(sp):
-        sp.add_argument("--client", default=None, help="claude-code | copilot | other")
+        sp.add_argument("--client", default=None, help="claude-code | copilot | gemini-cli | other")
         sp.add_argument("--model", default=None, help="model name, for the audit log")
         return sp
 
@@ -1257,6 +1534,16 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("gate", help="G1 | G2 | G3")
         s.add_argument("--comment", default="")
         s.set_defaults(fn=fn)
+    s = sub.add_parser("reroute", help="[HUMAN] move a run to another route (profile), interactive")
+    s.add_argument("req")
+    s.add_argument("profile", help="a route name from .aidlc/config.json profiles, e.g. full | quick")
+    s.add_argument("--reason", default="")
+    s.set_defaults(fn=cmd_reroute)
+    s = sub.add_parser("routes", help="[AI/human] list the routes (profiles) defined in config.json")
+    s.set_defaults(fn=cmd_routes)
+    s = sub.add_parser("trace", help="[AI/human] read-only AC > task > commit > test-report traceability")
+    s.add_argument("req")
+    s.set_defaults(fn=cmd_trace)
     s = sub.add_parser("unblock", help="[HUMAN] clear BLOCKED status")
     s.add_argument("req")
     s.add_argument("--comment", default="")
@@ -1270,9 +1557,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("unhalt", help="[HUMAN] lift the kill switch")
     s.set_defaults(fn=cmd_unhalt)
 
-    s = sub.add_parser("guard", help="[hook] Claude PreToolUse guard (reads JSON on stdin)")
+    s = sub.add_parser("guard", help="[hook] Claude PreToolUse / Gemini BeforeTool guard (reads JSON on stdin)")
+    s.add_argument("--client", default=None, help="ignored; accepted so hook commands can name their client")
     s.set_defaults(fn=cmd_guard)
-    s = sub.add_parser("hook-log", help="[hook] Claude PostToolUse logger (reads JSON on stdin)")
+    s = sub.add_parser("hook-log", help="[hook] Claude PostToolUse / Gemini AfterTool logger (reads JSON on stdin)")
     s.add_argument("--client", default="claude-code")
     s.set_defaults(fn=cmd_hook_log)
     s = sub.add_parser("verify", help="[hook/CI] verify audit chain, approvals and scope")
@@ -1290,7 +1578,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return args.fn(args)
     except AidlcError as exc:
-        if args.cmd in ("next", "complete", "check", "log") or getattr(args, "json", False):
+        if args.cmd in ("next", "complete", "check", "log", "routes", "trace") or getattr(args, "json", False):
             return emit({"ok": False, "error": str(exc)}, 1)
         print(f"aidlc: {exc}", file=sys.stderr)
         return 1

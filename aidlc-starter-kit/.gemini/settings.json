@@ -1,0 +1,40 @@
+{
+  "context": {
+    "fileName": ["GEMINI.md", "AGENTS.md"]
+  },
+  "tools": {
+    "shell": {
+      "enableInteractiveShell": false
+    }
+  },
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "^(write_file|replace|run_shell_command)$",
+        "hooks": [
+          {
+            "name": "aidlc-guard",
+            "type": "command",
+            "command": "python tools/aidlc/aidlc.py guard --client gemini-cli",
+            "description": "AIDLC scope fence and command guard (blocks with exit 2)",
+            "timeout": 15000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "^(write_file|replace|run_shell_command)$",
+        "hooks": [
+          {
+            "name": "aidlc-log",
+            "type": "command",
+            "command": "python tools/aidlc/aidlc.py hook-log --client gemini-cli",
+            "description": "AIDLC audit log of tool use",
+            "timeout": 15000
+          }
+        ]
+      }
+    ]
+  }
+}

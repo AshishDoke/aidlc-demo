@@ -1,6 +1,7 @@
 # Project context: Team Leave Tracker
 
 Every AIDLC stage reads this file. Keep it short and authoritative.
+The rules that always win (MUST / MUST NOT) live in `principles.md` next to this file; every stage reads both.
 
 ## Product
 A small internal web app. Employees submit leave requests. Managers approve or reject them.
