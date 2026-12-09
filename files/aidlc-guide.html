@@ -83,11 +83,13 @@
   <a href="#who">Who does what</a>
   <a href="#arch">Architecture</a>
   <a href="#lifecycle">Lifecycle and gates</a>
+  <a href="#routes">Routes: full and quick</a>
   <div class="grp">Explore</div>
   <a href="#folders">Folder structure</a>
   <a href="#how">How one loop works</a>
   <a href="#files">What a run looks like on disk</a>
   <div class="grp">Try it</div>
+  <a href="#newreq">New requirement, start to finish</a>
   <a href="#example">Worked example: LT-001</a>
   <a href="#commands">Commands cheat sheet</a>
   <a href="#guardrails">Guardrails</a>
@@ -99,12 +101,12 @@
 <section id="what">
   <h1>AIDLC: AI-Driven Life Cycle</h1>
   <p class="lead">A framework that takes a requirement all the way to a merge request using AI coding assistants
-  (Claude Code or GitHub Copilot), with <b>humans approving every important decision</b> and <b>every step logged</b>.</p>
+  (Claude Code, GitHub Copilot or Gemini), with <b>humans approving every important decision</b> and <b>every step logged</b>.</p>
   <div class="cards">
-    <div class="card"><b>Input</b>A requirement: a Markdown file or a Jira ticket, e.g. <code>LT-001</code></div>
+    <div class="card"><b>Input</b>A requirement: a Markdown file or a Jira ticket, e.g. <code>LT-007</code>. <code>/aidlc-requirement</code> helps you write one</div>
     <div class="card"><b>Output</b>A feature branch with code, tests and a sealed evidence record, ready for a merge request</div>
-    <div class="card"><b>In between</b>Spec → design → plan → code → tests → review, with 3 human approval gates</div>
-    <div class="card"><b>Works with</b>Claude Code and GitHub Copilot (agent mode). You can switch tools mid-way</div>
+    <div class="card"><b>In between</b>Spec → design → plan → code → tests → review. The <b>full</b> route has 3 human gates; the <b>quick</b> route has 1</div>
+    <div class="card"><b>Works with</b>Claude Code, GitHub Copilot (agent mode), Gemini CLI and Gemini Code Assist. You can switch tools mid-way</div>
   </div>
   <div class="callout"><b>The one idea to remember:</b> the AI does the <i>thinking work</i>. A small, boring script
   (<code>aidlc.py</code>) enforces the <i>rules</i>. Humans make the <i>decisions</i>.</div>
@@ -118,7 +120,9 @@
     <tr><td>Nobody knows what the AI did or why</td><td>Append-only audit log: every stage, decision, tool call and approval, with who did it</td></tr>
     <tr><td>No human control before code is written</td><td>Human gates: approve the spec (G1), the design (G2) and the final result (G3)</td></tr>
     <tr><td>Long tasks break when the chat ends</td><td>Workflow state is saved to files, so you can resume any time, from any tool</td></tr>
-    <tr><td>Each AI tool behaves differently</td><td>The same instructions and the same engine for Claude and Copilot</td></tr>
+    <tr><td>Each AI tool behaves differently</td><td>The same instructions and the same engine for Claude, Copilot and Gemini</td></tr>
+    <tr><td>A one-line fix shouldn't need three sign-offs</td><td><b>Routes</b>: a human picks <code>full</code> or <code>quick</code> in the requirement, and the engine and CI enforce that choice</td></tr>
+    <tr><td>Requirements are vague, and the documents drift apart</td><td><code>/aidlc-clarify</code> asks targeted questions first; <code>/aidlc-analyze</code> and <code>trace</code> check the documents still agree</td></tr>
   </table>
 </section>
 
@@ -126,8 +130,8 @@
   <h2>Who does what</h2>
   <table>
     <tr><th>Actor</th><th>Does</th><th>Never does</th></tr>
-    <tr><td><span class="tag t-hum">Human</span></td><td>Starts a run, reviews documents, approves or rejects gates, merges the MR</td><td>Edits the workflow state by hand</td></tr>
-    <tr><td><span class="tag t-ai">AI assistant</span><br><small>Claude / Copilot</small></td><td>Writes the spec, design, plan, code, tests, review and MR description. Asks the script "what next?"</td><td>Decides when to move on, approves gates, edits the logs, merges</td></tr>
+    <tr><td><span class="tag t-hum">Human</span></td><td>Writes and commits the requirement (including its route), starts a run, answers clarifying questions, approves or rejects gates, reroutes, merges the MR</td><td>Edits the workflow state by hand</td></tr>
+    <tr><td><span class="tag t-ai">AI assistant</span><br><small>Claude / Copilot / Gemini</small></td><td>Drafts requirements, asks clarifying questions, writes the spec, design, plan, code, tests, review and MR description. Asks the script "what next?"</td><td>Decides when to move on, approves gates, picks or changes the route, edits the logs, merges</td></tr>
     <tr><td><span class="tag t-eng">aidlc.py script</span></td><td>Keeps the state, decides the next stage, runs checks and tests, records approvals, writes the audit log, enforces scope</td><td>Thinks, writes code, or calls an AI</td></tr>
     <tr><td><span class="tag t-hum">Repo files</span></td><td>The memory: state, log, approvals and documents live in <code>.aidlc/</code></td><td>n/a</td></tr>
   </table>
@@ -148,9 +152,10 @@
     <path class="arr" d="M165 76V112" marker-end="url(#ah)"/>
     <rect class="ai" x="20" y="114" width="720" height="110" rx="14" fill-opacity=".5"/>
     <text class="ttl t-ai" x="38" y="136">AI assistants: do the work (judgement)</text>
-    <rect class="ai" x="40" y="150" width="210" height="56" rx="9"/><text class="ttl" x="145" y="173" text-anchor="middle">Claude Code</text><text class="sm" x="145" y="192" text-anchor="middle">skill + hooks</text>
-    <rect class="ai" x="275" y="150" width="210" height="56" rx="9"/><text class="ttl" x="380" y="173" text-anchor="middle">Copilot agent</text><text class="sm" x="380" y="192" text-anchor="middle">prompt file</text>
-    <rect class="ai" x="510" y="150" width="210" height="56" rx="9"/><text class="ttl" x="615" y="173" text-anchor="middle">Stage skills</text><text class="sm" x="615" y="192" text-anchor="middle">.aidlc/skills/*.md (shared)</text>
+    <rect class="ai" x="40" y="150" width="160" height="56" rx="9"/><text class="ttl" x="120" y="173" text-anchor="middle">Claude Code</text><text class="sm" x="120" y="192" text-anchor="middle">skills + hooks</text>
+    <rect class="ai" x="215" y="150" width="160" height="56" rx="9"/><text class="ttl" x="295" y="173" text-anchor="middle">Copilot agent</text><text class="sm" x="295" y="192" text-anchor="middle">prompt files</text>
+    <rect class="ai" x="390" y="150" width="160" height="56" rx="9"/><text class="ttl" x="470" y="173" text-anchor="middle">Gemini</text><text class="sm" x="470" y="192" text-anchor="middle">commands + hooks</text>
+    <rect class="ai" x="565" y="150" width="155" height="56" rx="9"/><text class="ttl" x="642" y="173" text-anchor="middle">Stage skills</text><text class="sm" x="642" y="192" text-anchor="middle">.aidlc/skills/*.md (shared)</text>
     <path class="arr" d="M380 224V262" marker-end="url(#ah)"/><text class="sm" x="390" y="248">next / complete</text>
     <path class="arr" d="M595 76V100H745V320H722" marker-end="url(#ah)"/><text class="sm" x="600" y="96">intake</text>
     <rect class="eng" x="20" y="264" width="720" height="110" rx="14" fill-opacity=".5"/>
@@ -175,11 +180,28 @@
   <h3>Where is the "orchestrator"?</h3>
   <p>It's split in two on purpose. The <span class="tag t-ai">loop driver</span> is the AI running the
   <code>aidlc-run</code> skill: it keeps asking "what next?" and does the work. The <span class="tag t-eng">brain</span>
-  is <code>aidlc.py next/complete</code>: it decides. Because the brain is the same script for every tool, Claude and Copilot behave the same way.</p>
+  is <code>aidlc.py next/complete</code>: it decides. Because the brain is the same script for every tool, Claude, Copilot and Gemini behave the same way.</p>
+  <h3>One rule book, one small pointer file per tool</h3>
+  <p><code>AGENTS.md</code> holds the rules for every assistant. Each tool reads its own small file, which points to it:
+  <code>CLAUDE.md</code> (Claude Code), <code>GEMINI.md</code> (Gemini CLI and Code Assist) and
+  <code>.github/copilot-instructions.md</code> (Copilot). The pointer files only add tool-specific details, such as the
+  <code>--client</code> name. Change a rule once in <code>AGENTS.md</code> or a skill file, and every tool picks it up.</p>
+  <h3>How strongly each tool is fenced</h3>
+  <table>
+    <tr><th></th><th>Claude Code</th><th>Gemini CLI</th><th>Gemini Code Assist</th><th>Copilot</th></tr>
+    <tr><td>Start a run</td><td><code>/aidlc-run LT-007</code></td><td><code>/aidlc-run LT-007</code></td><td>Type: <i>"Follow .aidlc/skills/orchestrator.md for LT-007 with --client gemini-code-assist"</i></td><td><code>/aidlc-run</code> prompt</td></tr>
+    <tr><td>Edits outside the plan</td><td>Blocked live (PreToolUse hook)</td><td>Blocked live (BeforeTool hook)</td><td>Caught at <code>complete</code> and in CI</td><td>Caught at <code>complete</code> and in CI</td></tr>
+    <tr><td>Human-only commands</td><td>Denied list + engine refuses inside Claude</td><td>Hook + engine refuses inside Gemini</td><td>Your confirmation click + optional policy file</td><td>Terminal auto-approve off + terminal check</td></tr>
+    <tr><td>Tool calls in the audit log</td><td>Yes</td><td>Yes</td><td>Stage events and git diff only</td><td>Stage events and git diff only</td></tr>
+  </table>
+  <div class="callout warn"><b>Gemini:</b> start Gemini CLI from the repository root, and never use <code>--yolo</code> (or
+  Code Assist's agent YOLO mode) for AIDLC work. For Code Assist, install <code>docs/gemini-user-policy.toml</code> as
+  <code>%USERPROFILE%\.gemini\policies\aidlc.toml</code> so human-only commands are blocked, not just prompted.</div>
 </section>
 
 <section id="lifecycle">
   <h2>Lifecycle and gates</h2>
+  <p>This is the <b>full</b> route. The <a href="#routes">quick route</a> leaves out G1, DESIGN and G2.</p>
   <div class="flow">
     <span class="e">INTAKE</span><i>→</i><span>ANALYZE</span><i>→</i><span class="g">G1 spec</span><i>→</i>
     <span>DESIGN</span><i>→</i><span class="g">G2 design</span><i>→</i><span>PLAN</span><i>→</i><span>IMPLEMENT</span><i>→</i>
@@ -188,11 +210,11 @@
   <table>
     <tr><th>Stage</th><th>Who</th><th>Produces</th><th>Checked by the script before moving on</th></tr>
     <tr><td>INTAKE</td><td><span class="tag t-eng">script</span></td><td><code>requirement.md</code> (a verbatim copy)</td><td>Dependencies merged, clean working tree, creates branch <code>aidlc/&lt;ID&gt;</code></td></tr>
-    <tr><td>ANALYZE</td><td><span class="tag t-ai">AI</span></td><td><code>spec.md</code></td><td>Required sections present, numbered <code>AC1, AC2…</code></td></tr>
+    <tr><td>ANALYZE</td><td><span class="tag t-ai">AI</span></td><td><code>spec.md</code>. Before finishing, the AI asks you up to 5 clarifying questions and records the answers</td><td>Required sections present, numbered <code>AC1, AC2…</code></td></tr>
     <tr><td>G1</td><td><span class="tag t-gate">human</span></td><td>approval</td><td>Bound to the spec's hash</td></tr>
-    <tr><td>DESIGN</td><td><span class="tag t-ai">AI</span></td><td><code>design.md</code></td><td>Sections incl. "Affected files", no code changes yet</td></tr>
+    <tr><td>DESIGN</td><td><span class="tag t-ai">AI</span></td><td><code>design.md</code> (full route only)</td><td>Sections incl. "Affected files" and "Principles check", no code changes yet</td></tr>
     <tr><td>G2</td><td><span class="tag t-gate">human</span></td><td>approval</td><td>Bound to the design's hash</td></tr>
-    <tr><td>PLAN</td><td><span class="tag t-ai">AI</span></td><td><code>plan.md</code> with tasks + <code>allowed_files</code></td><td>Every AC covered by a task, scope not too broad, no protected paths</td></tr>
+    <tr><td>PLAN</td><td><span class="tag t-ai">AI</span></td><td><code>plan.md</code> with tasks + <code>allowed_files</code></td><td>Every AC covered by a task and no task covers an unknown AC, scope not too broad, no protected paths. Without a design, the plan must list its "Affected files"</td></tr>
     <tr><td>IMPLEMENT</td><td><span class="tag t-ai">AI</span></td><td>one commit per task <code>[ID][T1]…</code></td><td>All tasks committed, only allowed files changed, no secrets</td></tr>
     <tr><td>TEST</td><td><span class="tag t-ai">AI</span> + <span class="tag t-eng">script</span></td><td><code>test-report.md</code></td><td>The <b>script runs the tests itself</b>, every AC has evidence, no skipped tests</td></tr>
     <tr><td>REVIEW</td><td><span class="tag t-ai">AI</span></td><td><code>review.md</code></td><td>Guardrail scan clean, passing tests recorded</td></tr>
@@ -201,35 +223,80 @@
   </table>
   <div class="callout warn"><b>Approvals are locked to content.</b> If someone edits an approved spec or design, or adds a commit
   after G3, the approval is <b>revoked automatically</b> and the run goes back to that stage.</div>
+  <p>Every stage also reads <code>.aidlc/context/principles.md</code>, the project's non-negotiable rules (Spec Kit calls this
+  a "constitution"). A conflict is raised as an open question in ANALYZE, checked in DESIGN, and reported as CRITICAL
+  in REVIEW and <code>/aidlc-analyze</code>.</p>
+</section>
+
+<section id="routes">
+  <h2>Routes: full and quick</h2>
+  <p>Not every change deserves three approvals. Each requirement names its <b>route</b> in its front matter
+  (<code>profile: full</code> or <code>profile: quick</code>). The engine fixes the route when the run starts, and CI checks
+  the record against the route a human committed, never against what the run's state file claims.</p>
+  <h3>Full route</h3>
+  <div class="flow">
+    <span>ANALYZE</span><i>→</i><span class="g">G1</span><i>→</i><span>DESIGN</span><i>→</i><span class="g">G2</span><i>→</i>
+    <span>PLAN</span><i>→</i><span>IMPLEMENT</span><i>→</i><span>TEST</span><i>→</i><span>REVIEW</span><i>→</i><span class="g">G3</span><i>→</i><span>MR</span>
+  </div>
+  <h3>Quick route</h3>
+  <div class="flow">
+    <span>ANALYZE</span><i>→</i><span>PLAN</span><i>→</i><span>IMPLEMENT</span><i>→</i><span>TEST</span><i>→</i><span>REVIEW</span><i>→</i><span class="g">G3</span><i>→</i><span>MR</span>
+  </div>
+  <table>
+    <tr><th></th><th>full</th><th>quick</th></tr>
+    <tr><td>Use for</td><td>New features, new roles or permissions, money, personal data, security, changes to existing rules or data</td><td>Small, low-risk changes: a label or wording, one rule tweak, a small addition to one screen, a bug fix</td></tr>
+    <tr><td>Human gates</td><td>G1 spec, G2 design, G3 final</td><td>G3 only: you review the spec, plan, code, tests and review together</td></tr>
+    <tr><td>Design</td><td><code>design.md</code>, approved at G2</td><td>None. The plan must list its "Affected files" instead</td></tr>
+    <tr><td>Limits</td><td>30 files, 3000 lines, 12 tasks</td><td>5 files, 300 lines, 4 tasks</td></tr>
+  </table>
+  <p>The limits count the product change (code, tests and other files the plan touches), not the sealed record that AIDLC
+  writes at the end. Run <code>python tools/aidlc/aidlc.py routes</code> to see the routes defined in <code>.aidlc/config.json</code>.</p>
+  <h3>Changing the route of a run</h3>
+  <p>Only a human can change it, in their own terminal:</p>
+<pre><code>python tools/aidlc/aidlc.py reroute LT-007 full --reason "touches approval rules"</code></pre>
+  <ul>
+    <li><b>quick → full:</b> the run goes back to the first gate it hasn't passed (usually G1), then continues on the full route.
+      Use this when a quick run outgrows its limits, or when you want to approve the spec before anything is built.</li>
+    <li><b>full → quick:</b> gates the run no longer needs are dropped.</li>
+  </ul>
+  <div class="callout">The AI never chooses or changes a route. <code>/aidlc-requirement</code> only <i>suggests</i> one; the person who
+  commits the requirement decides. If a quick run hits its limits, the AI stops and tells you how to reroute.</div>
 </section>
 
 <section id="folders">
   <h2>Folder structure</h2>
 <pre class="tree">aidlc-demo/
 ├── <b>tools/aidlc/aidlc.py</b>            <span class="c"># the engine: state, gates, checks, audit (Python, no dependencies)</span>
-│   └── tests/test_engine.py        <span class="c"># 13 self-tests</span>
+│   └── tests/test_engine.py        <span class="c"># 30 self-tests</span>
 ├── <b>.aidlc/</b>
-│   ├── config.json                 <span class="c"># base branch, test command, limits, required sections</span>
+│   ├── config.json                 <span class="c"># base branch, test command, routes (profiles) and their limits, required sections</span>
 │   ├── policies/guardrails.json    <span class="c"># protected paths, blocked commands, secret patterns</span>
-│   ├── skills/                     <span class="c"># AI instructions per stage (shared by Claude + Copilot)</span>
+│   ├── skills/                     <span class="c"># AI instructions (shared by Claude, Copilot and Gemini)</span>
 │   │   ├── orchestrator.md         <span class="c">#   the loop: next → do stage → complete → repeat</span>
-│   │   └── analyze.md design.md plan.md implement.md test.md review.md mr.md
+│   │   ├── analyze.md design.md plan.md implement.md test.md review.md mr.md   <span class="c"># one per stage</span>
+│   │   └── clarify.md consistency.md   <span class="c">#   /aidlc-clarify and /aidlc-analyze</span>
 │   ├── templates/                  <span class="c"># skeletons for spec, design, plan, review, MR …</span>
 │   ├── context/project.md          <span class="c"># background: stack, architecture, conventions</span>
+│   ├── context/principles.md       <span class="c"># non-negotiable rules every stage checks</span>
 │   ├── runs/&lt;ID&gt;/                  <span class="c"># LIVE state of a run (local, git-ignored)</span>
 │   └── records/&lt;ID&gt;/               <span class="c"># SEALED evidence, committed with the MR</span>
 ├── <b>.claude/</b>                        <span class="c"># Claude Code adapter</span>
 │   ├── settings.json               <span class="c">#   hooks (guard, log) + denied commands</span>
-│   └── skills/aidlc-run/SKILL.md   <span class="c">#   /aidlc-run &lt;ID&gt;</span>
+│   └── skills/                     <span class="c">#   /aidlc-run /aidlc-status /aidlc-requirement /aidlc-clarify /aidlc-analyze</span>
 ├── <b>.github/</b>                        <span class="c"># Copilot adapter</span>
 │   ├── copilot-instructions.md
-│   └── prompts/aidlc-run.prompt.md <span class="c">#   /aidlc-run in Copilot chat</span>
-├── AGENTS.md  CLAUDE.md            <span class="c"># shared rules every AI must follow</span>
+│   └── prompts/                    <span class="c">#   aidlc-run, aidlc-status, aidlc-clarify, aidlc-analyze</span>
+├── <b>.gemini/</b>                        <span class="c"># Gemini adapter</span>
+│   ├── settings.json               <span class="c">#   hooks (guard, log), context files, interactive shell off</span>
+│   └── commands/*.toml             <span class="c">#   the same five commands for Gemini CLI</span>
+├── AGENTS.md                       <span class="c"># shared rules every AI must follow</span>
+├── CLAUDE.md  GEMINI.md            <span class="c"># small per-tool pointers to AGENTS.md</span>
 ├── .githooks/pre-push              <span class="c"># verify before pushing</span>
 ├── .gitlab-ci.yml  .gitlab/CODEOWNERS  <span class="c"># CI verify + who owns governance files</span>
-├── requirements/LT-001…LT-005.md   <span class="c"># demo requirements (Team Leave Tracker)</span>
+├── drafts/requirements/            <span class="c"># drafts from /aidlc-requirement, waiting for human review</span>
+├── requirements/LT-001…LT-007.md   <span class="c"># demo requirements (Team Leave Tracker)</span>
 ├── app/                            <span class="c"># the app, built BY the AIDLC runs</span>
-└── docs/                           <span class="c"># architecture, guardrails, demo script, review notes</span></pre>
+└── docs/                           <span class="c"># architecture, guardrails, review notes, gemini-user-policy.toml</span></pre>
   <p><b>Live vs sealed:</b> <code>runs/</code> is the working memory and survives branch switches. <code>records/</code> is the
   evidence that travels with the merge request.</p>
 </section>
@@ -238,7 +305,8 @@
   <h2>How one loop works</h2>
   <p>Every stage follows the same 4-beat rhythm:</p>
   <ol class="steps">
-    <li><span class="tag t-ai who">AI</span> runs <code>python tools/aidlc/aidlc.py next LT-001 --client claude-code</code></li>
+    <li><span class="tag t-ai who">AI</span> runs <code>python tools/aidlc/aidlc.py next LT-001 --client claude-code</code>
+      (Copilot uses <code>copilot</code>, Gemini CLI <code>gemini-cli</code>, Code Assist <code>gemini-code-assist</code>; the name is recorded in the audit log)</li>
     <li><span class="tag t-eng who">script</span> reads <code>state.json</code> and answers in JSON: which stage, which skill file to follow, which inputs to read, and which files the AI may write.
 <pre><code>{ "action": "DO_STAGE", "stage": "ANALYZE",
   "skill": ".aidlc/skills/analyze.md",
@@ -273,6 +341,38 @@
 {"seq":9,"actor":"human:Ash","action":"gate.approve","gate":"G1"}
 {"seq":11,"actor":"ai:copilot","action":"stage.complete","stage":"DESIGN"}</code></pre>
   <p>Each line includes the hash of the previous line. Change any line and <code>verify</code> reports exactly which one.</p></details>
+</section>
+
+<section id="newreq">
+  <h2>New requirement, start to finish</h2>
+  <p>The everyday flow for a new change, using every command. The example is LT-007, a quick-route change to the landing page title.
+  In Gemini Code Assist, which has no slash commands, ask in words instead (for example <i>"Follow .aidlc/skills/clarify.md for LT-007"</i>).</p>
+  <ol class="steps">
+    <li><span class="tag t-hum who">You</span> <b>Start from a clean, up-to-date <code>main</code>.</b> The engine refuses to start a run with uncommitted changes,
+      and every run branches from <code>main</code>.
+<pre><code>git checkout main
+git pull</code></pre></li>
+    <li><span class="tag t-ai who">AI</span> <b>Draft the requirement:</b> <code>/aidlc-requirement Change the landing page title to Employee Leave Tracker</code>.
+      It asks a few plain questions, saves <code>drafts/requirements/LT-007.md</code>, and suggests a route (<code>profile: quick</code> here).</li>
+    <li><span class="tag t-hum who">You</span> <b>Review and commit it.</b> Check the wording and the route, move the file to <code>requirements/LT-007.md</code>,
+      and commit it to <code>main</code>. The route you commit is the one CI enforces.</li>
+    <li><span class="tag t-ai who">AI</span> <b>Optional: <code>/aidlc-clarify LT-007</code>.</b> Up to 5 targeted questions about anything that would change what gets built.
+      Before a run, it shows you the lines to add to the requirement. During ANALYZE, it records answers in the spec.</li>
+    <li><span class="tag t-ai who">AI</span> <b>Run it: <code>/aidlc-run LT-007</code>.</b> The AI works through the stages and stops at each gate.
+      On the quick route it goes straight to G3. On the full route it stops at G1 and G2 too.</li>
+    <li><span class="tag t-ai who">AI</span> <b>Before you approve: <code>/aidlc-analyze LT-007</code></b> and <code>python tools/aidlc/aidlc.py trace LT-007</code>.
+      The first is a read-only check that the requirement, spec, plan, tests and review tell the same story and respect <code>principles.md</code>.
+      The second prints which task, commit, test and review line covers each acceptance criterion.</li>
+    <li><span class="tag t-hum who">You</span> <b>Decide at the gate, in your own terminal:</b>
+<pre><code>python tools/aidlc/aidlc.py approve LT-007 G3
+python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser tab title"</code></pre>
+      After either one, run <code>/aidlc-run LT-007</code> again.</li>
+    <li><span class="tag t-hum who">You</span> <b>If the route was wrong,</b> reroute it (see <a href="#routes">Routes</a>) and run <code>/aidlc-run LT-007</code> again.</li>
+    <li><span class="tag t-hum who">You</span> <b>Push and merge.</b> After the MR stage seals the record, push the branch. The pre-push hook runs
+      <code>verify</code>. Then open a pull request and merge it.
+<pre><code>git push -u origin aidlc/LT-007</code></pre></li>
+  </ol>
+  <p>Use <code>/aidlc-status</code> at any time to see every run, its route, and what is waiting for you.</p>
 </section>
 
 <section id="example">
@@ -311,26 +411,40 @@
   <h2>Commands cheat sheet</h2>
   <table>
     <tr><th>You want to…</th><th>Run</th><th>Where</th></tr>
-    <tr><td>Start or resume a requirement</td><td><code>/aidlc-run LT-001</code></td><td>Claude Code / Copilot chat</td></tr>
-    <tr><td>See all runs</td><td><code>python tools/aidlc/aidlc.py status</code></td><td>Terminal</td></tr>
-    <tr><td>Approve a gate</td><td><code>python tools/aidlc/aidlc.py approve LT-001 G1</code></td><td>Your terminal (PowerShell; in Git Bash use <code>winpty python …</code>)</td></tr>
-    <tr><td>Reject with feedback</td><td><code>… reject LT-001 G1 --comment "…"</code></td><td>Your terminal</td></tr>
-    <tr><td>Unstick a BLOCKED run</td><td><code>… unblock LT-001</code></td><td>Your terminal</td></tr>
+    <tr><th colspan="3">In the AI chat</th></tr>
+    <tr><td>Draft a new requirement (suggests a route)</td><td><code>/aidlc-requirement &lt;idea&gt;</code></td><td>Claude Code, Gemini CLI</td></tr>
+    <tr><td>Answer the open questions</td><td><code>/aidlc-clarify LT-007</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><td>Start or resume a requirement</td><td><code>/aidlc-run LT-007</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><td>Check the documents agree (read-only)</td><td><code>/aidlc-analyze LT-007</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><td>See all runs and what's waiting</td><td><code>/aidlc-status</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><th colspan="3">In a terminal (<code>…</code> = <code>python tools/aidlc/aidlc.py</code>)</th></tr>
+    <tr><td>See all runs</td><td><code>… status</code></td><td>Terminal</td></tr>
+    <tr><td>List the routes and their limits</td><td><code>… routes</code></td><td>Terminal</td></tr>
+    <tr><td>AC → task → commit → test → review matrix</td><td><code>… trace LT-007</code></td><td>Terminal</td></tr>
+    <tr><td>Approve a gate</td><td><code>… approve LT-007 G1</code></td><td>Your terminal (PowerShell; in Git Bash use <code>winpty python …</code>)</td></tr>
+    <tr><td>Reject with feedback</td><td><code>… reject LT-007 G1 --comment "…"</code></td><td>Your terminal</td></tr>
+    <tr><td>Change a run's route</td><td><code>… reroute LT-007 full --reason "…"</code></td><td>Your terminal</td></tr>
+    <tr><td>Unstick a BLOCKED run</td><td><code>… unblock LT-007</code></td><td>Your terminal</td></tr>
+    <tr><td>Release a stuck lock</td><td><code>… unlock LT-007</code></td><td>Your terminal</td></tr>
     <tr><td>Emergency stop for all AI runs</td><td><code>… halt --reason "…"</code> / <code>… unhalt</code></td><td>Your terminal</td></tr>
     <tr><td>Check log integrity and scope</td><td><code>… verify</code></td><td>Terminal / CI</td></tr>
     <tr><td>Self-test the engine</td><td><code>python -m unittest discover -s tools/aidlc/tests</code></td><td>Terminal</td></tr>
   </table>
+  <p>In Gemini Code Assist, ask for the same thing in words, for example <i>"Follow .aidlc/skills/consistency.md for LT-007"</i>.
+  Commands marked "your terminal" are human-only. Every assistant is blocked from running them.</p>
 </section>
 
 <section id="guardrails">
   <h2>Guardrails</h2>
   <div class="cards">
-    <div class="card"><b>Humans approve</b>AI can't run approve/reject. The script refuses inside AI sessions and needs a real terminal.</div>
-    <div class="card"><b>Scope fence</b>Only files in the approved plan may change. Claude is blocked live; everyone is re-checked at complete and in CI.</div>
+    <div class="card"><b>Humans approve</b>AI can't run approve, reject or reroute. The script refuses inside Claude and Gemini sessions and needs a real terminal.</div>
+    <div class="card"><b>Humans pick the route</b>The route comes from the committed requirement or a human <code>reroute</code>. CI checks the gates of that route, not the run's own state.</div>
+    <div class="card"><b>Scope fence</b>Only files in the approved plan may change. Claude and Gemini CLI are blocked live; everyone is re-checked at complete and in CI.</div>
+    <div class="card"><b>Principles</b><code>principles.md</code> is read by every stage. Breaking a MUST is CRITICAL in review.</div>
     <div class="card"><b>Protected files</b>Rules, skills, engine, CI and requirements can't be changed by an AI run.</div>
     <div class="card"><b>Honest tests</b>The script runs the tests. Skipped, deleted or fake tests are detected.</div>
     <div class="card"><b>No secrets</b>Added lines are scanned. Secrets are redacted from logs.</div>
-    <div class="card"><b>Limits</b>Max files, lines and tasks per requirement. 5 failed attempts → BLOCKED for a human.</div>
+    <div class="card"><b>Limits</b>Max files, lines and tasks per route (quick is tighter). The sealed record doesn't count. 5 failed attempts → BLOCKED for a human.</div>
     <div class="card"><b>Git safety</b>No merge, rebase, force-push, amend, config changes, <code>--no-verify</code>, or push to main.</div>
     <div class="card"><b>Tamper-evident</b>Hash-chained log and hash-bound approvals, verified in pre-push and CI.</div>
     <div class="card"><b>Kill switch and locks</b><code>halt</code> stops everything. One AI per requirement at a time.</div>
@@ -345,23 +459,24 @@
 
   <div class="cards">
     <div class="card"><b>What you add</b>The engine, the <code>.aidlc/</code> folder, git hooks and a CI job. All are new files.</div>
-    <div class="card"><b>What you merge</b><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.claude/</code>, <code>.github/</code>, <code>.vscode/</code>, <code>.gitignore</code>, <code>.gitattributes</code>, CODEOWNERS</div>
-    <div class="card"><b>What you write</b><code>project.md</code>, which describes your codebase to the AI. This is the most important step.</div>
+    <div class="card"><b>What you merge</b><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>.claude/</code>, <code>.gemini/</code>, <code>.github/</code>, <code>.vscode/</code>, <code>.gitignore</code>, <code>.gitattributes</code>, CODEOWNERS</div>
+    <div class="card"><b>What you write</b><code>project.md</code>, which describes your codebase to the AI (the most important step), and <code>principles.md</code>, your non-negotiable rules.</div>
     <div class="card"><b>What stays untouched</b>Your app code, your build, your existing tests and your existing branches</div>
   </div>
 
   <div class="callout"><b>Prerequisites:</b> Python 3.10+ on every developer machine and in CI (the engine has no other
-  dependencies), git, a test command that runs without anyone at the keyboard, and Claude Code or GitHub Copilot (agent mode).</div>
+  dependencies), git, a test command that runs without anyone at the keyboard, and at least one of: Claude Code,
+  GitHub Copilot (agent mode), Gemini CLI 0.72+ or Gemini Code Assist.</div>
 
   <h3>Checklist at a glance</h3>
   <table>
     <tr><th>#</th><th>Area</th><th>File(s)</th><th>Action</th><th>Needed?</th></tr>
     <tr><td>1</td><td>Engine and kit</td><td><code>tools/aidlc/</code>, <code>.aidlc/skills/</code>, <code>templates/</code>, <code>policies/</code>, <code>runs/.gitkeep</code></td><td>Copy</td><td>Required</td></tr>
     <tr><td>2</td><td>Settings</td><td><code>.aidlc/config.json</code></td><td>Edit for your repo</td><td>Required</td></tr>
-    <tr><td>3</td><td>Project background</td><td><code>.aidlc/context/project.md</code></td><td>Write from scratch</td><td>Required</td></tr>
+    <tr><td>3</td><td>Project background and principles</td><td><code>.aidlc/context/project.md</code>, <code>principles.md</code></td><td>Write from scratch</td><td>Required (principles recommended)</td></tr>
     <tr><td>4</td><td>Stage skills and templates</td><td><code>.aidlc/skills/*.md</code>, <code>.aidlc/templates/*.md</code></td><td>Replace demo-specific examples</td><td>Required</td></tr>
     <tr><td>5</td><td>Guardrails</td><td><code>.aidlc/policies/guardrails.json</code></td><td>Add your protected paths and test patterns</td><td>Required</td></tr>
-    <tr><td>6</td><td>AI tool setup</td><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.claude/</code>, <code>.github/</code>, <code>.vscode/</code></td><td>Merge with your existing files</td><td>Required for the tool(s) you use</td></tr>
+    <tr><td>6</td><td>AI tool setup</td><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>.claude/</code>, <code>.gemini/</code>, <code>.github/</code>, <code>.vscode/</code></td><td>Merge with your existing files</td><td>Required for the tool(s) you use</td></tr>
     <tr><td>7</td><td>Git settings</td><td><code>.gitignore</code>, <code>.gitattributes</code>, <code>.githooks/</code></td><td>Append lines, copy hook</td><td>Required</td></tr>
     <tr><td>8</td><td>CI and ownership</td><td>CI config, CODEOWNERS</td><td>Add the governance jobs, protect governance files</td><td>Strongly recommended</td></tr>
     <tr><td>9</td><td>Requirements</td><td><code>requirements/</code> or Jira</td><td>Choose where requirements come from</td><td>Required</td></tr>
@@ -384,6 +499,8 @@
         <tr><td><code>test_command</code></td><td><code>dotnet test app/LeaveTracker.sln</code></td><td>Your test command. It must run headless and need no running server. The <b>engine runs it itself</b> at TEST.</td></tr>
         <tr><td><code>test_timeout_seconds</code></td><td>900</td><td>Raise it if your full suite is slow</td></tr>
         <tr><td><code>limits.max_files_changed</code> / <code>max_lines_changed</code> / <code>max_tasks</code></td><td>30 / 3000 / 12</td><td>Keep them small: they push people to split big enhancements into several requirements</td></tr>
+        <tr><td><code>profiles</code></td><td><code>full</code> (default), <code>quick</code></td><td>The routes. Each lists its stages and its own limits. A route may drop G1 and DESIGN+G2, never ANALYZE, PLAN, IMPLEMENT, TEST, REVIEW, G3 or MR.
+          Write the "when to use" description in your own terms: <code>/aidlc-requirement</code> uses it to suggest a route.</td></tr>
         <tr><td><code>budgets.max_failed_completes_per_stage</code></td><td>5</td><td>How many failed attempts before a run is BLOCKED for a human</td></tr>
         <tr><td><code>lock_minutes</code></td><td>120</td><td>How long one AI session holds a requirement</td></tr>
         <tr><td><code>jira.enabled</code></td><td><code>false</code></td><td><code>true</code> to pull requirements from Jira (see step 9)</td></tr>
@@ -405,7 +522,10 @@
         <li><b>Out of bounds</b>: areas the AI must not touch or must flag (payments core, auth, generated code, shared libraries).</li>
         <li><b>Known traps</b>: flaky tests, legacy modules, things that look unused but aren't.</li>
       </ul>
-      Use the demo's <code>project.md</code> as a model for structure, not content.</li>
+      Use the demo's <code>project.md</code> as a model for structure, not content.
+      <p>Then write <code>.aidlc/context/principles.md</code>: a short list of rules that always win, using MUST and SHOULD
+      (for example "every AC has an automated test", "no new package without approval"). Keep <code>project.md</code> for
+      <i>what</i> the stack is, and <code>principles.md</code> for <i>which rules can't be broken</i>.</p></li>
 
     <li><b>Remove demo-specific details from the stage skills and templates.</b> A few files still contain Leave Tracker / .NET examples
       that would mislead the AI in your repo:
@@ -437,9 +557,11 @@
         <tr><td><code>CLAUDE.md</code></td><td>Add the AIDLC lines (entry point, <code>--client claude-code</code>, "do not bypass hooks")</td></tr>
         <tr><td><code>.claude/settings.json</code></td><td>Add the <code>guard</code> (PreToolUse) and <code>hook-log</code> (PostToolUse) hooks, the <code>deny</code> list,
           and <code>allow</code> entries. Replace <code>dotnet build/test</code> with your own build and test commands.</td></tr>
-        <tr><td><code>.claude/skills/aidlc-run/</code>, <code>aidlc-status/</code></td><td>Copy as-is</td></tr>
+        <tr><td><code>.claude/skills/aidlc-*/</code></td><td>Copy as-is (run, status, requirement, clarify, analyze)</td></tr>
         <tr><td><code>.github/copilot-instructions.md</code></td><td>Append the AIDLC section to your existing instructions</td></tr>
         <tr><td><code>.github/prompts/aidlc-*.prompt.md</code></td><td>Copy as-is</td></tr>
+        <tr><td><code>GEMINI.md</code>, <code>.gemini/settings.json</code></td><td>Merge with your Gemini setup: keep the <code>aidlc-guard</code> / <code>aidlc-log</code> hooks, the context files, and the interactive shell switched off</td></tr>
+        <tr><td><code>.gemini/commands/*.toml</code></td><td>Copy as-is</td></tr>
         <tr><td><code>.vscode/settings.json</code></td><td>Add the terminal auto-approve rules, swapping <code>dotnet</code> for your commands</td></tr>
       </table>
       Only set up the tool(s) your team uses. The engine and skills are shared either way.</li>
@@ -502,16 +624,20 @@
 .aidlc/config.json                        <span class="c"># edited</span>
 .aidlc/policies/guardrails.json           <span class="c"># edited</span>
 .aidlc/context/project.md                 <span class="c"># written for your repo</span>
+.aidlc/context/principles.md              <span class="c"># your non-negotiable rules</span>
 .aidlc/skills/*.md                        <span class="c"># demo examples replaced</span>
 .aidlc/templates/*.md                     <span class="c"># demo examples replaced</span>
 .aidlc/runs/.gitkeep
 .githooks/pre-push
 .claude/settings.json                     <span class="c"># merged</span>
-.claude/skills/aidlc-run/  aidlc-status/
+.claude/skills/aidlc-*/                   <span class="c"># run, status, requirement, clarify, analyze</span>
 .github/copilot-instructions.md           <span class="c"># merged</span>
-.github/prompts/aidlc-run.prompt.md  aidlc-status.prompt.md
+.github/prompts/aidlc-*.prompt.md
+.gemini/settings.json                     <span class="c"># merged</span>
+.gemini/commands/*.toml
 .vscode/settings.json                     <span class="c"># merged</span>
-AGENTS.md  CLAUDE.md                      <span class="c"># merged</span>
+AGENTS.md  CLAUDE.md  GEMINI.md           <span class="c"># merged</span>
+requirements/README.md  _TEMPLATE.md      <span class="c"># template includes profile: (route)</span>
 .gitignore  .gitattributes                <span class="c"># lines appended</span>
 .gitlab-ci.yml  or  .github/workflows/aidlc.yml
 CODEOWNERS</pre></details>
@@ -522,14 +648,21 @@ CODEOWNERS</pre></details>
 <section id="faq">
   <h2>FAQ and glossary</h2>
   <details><summary>Does anything run in the background?</summary><p>No. The workflow moves only while an AI chat is running <code>/aidlc-run</code>. Between sessions, everything waits safely in the state files.</p></details>
-  <details><summary>Can I switch from Claude to Copilot halfway?</summary><p>Yes. The state lives in files, not in the chat. The audit log records which tool did each stage.</p></details>
-  <details><summary>What if the AI edits something it shouldn't?</summary><p>Claude is blocked immediately by a hook. For Copilot, the script's git-diff check fails the stage, and CI fails the MR.</p></details>
+  <details><summary>Can I switch from Claude to Copilot or Gemini halfway?</summary><p>Yes. The state lives in files, not in the chat. The audit log records which tool did each stage. Just don't run two tools on the same requirement at the same time.</p></details>
+  <details><summary>What if the AI edits something it shouldn't?</summary><p>Claude and Gemini CLI are blocked immediately by a hook. For Copilot and Gemini Code Assist, the script's git-diff check fails the stage, and CI fails the MR.</p></details>
+  <details><summary>Quick or full: which should I pick?</summary><p>Quick when reading the finished result is enough to judge it: a label, wording, a bug fix, one rule tweak. Full when you'd want to agree the approach before any code is written: new screens, roles, data or rules. If in doubt, pick full. You can reroute either way later.</p></details>
+  <details><summary>On the quick route, can I still check the spec before it's built?</summary><p>Yes. After ANALYZE writes <code>spec.md</code>, run <code>reroute &lt;ID&gt; full</code>. The run stops at G1 for your approval and continues on the full route.</p></details>
+  <details><summary>Push says "max-lines" but my change is tiny</summary><p>The limits count the product change, not the sealed record. Engines before the fix in this repo counted the record too, which could push a small quick-route change over 300 lines. Make sure your branch was started from a <code>main</code> that has the fixed engine.</p></details>
+  <details><summary>Why doesn't Gemini Code Assist have /aidlc-run?</summary><p>Code Assist's agent mode doesn't load the project's <code>.gemini/commands</code> or hooks. It does read <code>GEMINI.md</code>, so ask it in words to follow <code>.aidlc/skills/orchestrator.md</code>. Install the user policy file so human-only commands are blocked.</p></details>
   <details><summary>Can the AI fake an approval?</summary><p>It's blocked several ways locally, but a determined process on the same machine could forge files. For full assurance, approvals should come from GitLab MR approvals or Jira (a planned enhancement).</p></details>
   <table>
     <tr><th>Term</th><th>Meaning</th></tr>
     <tr><td>Run</td><td>One requirement's journey, e.g. LT-001, stored in <code>.aidlc/runs/LT-001/</code></td></tr>
     <tr><td>Artifact</td><td>A document produced by a stage (spec, design, plan…)</td></tr>
     <tr><td>Gate (G1/G2/G3)</td><td>A point where a human must approve before the run continues</td></tr>
+    <tr><td>Route (profile)</td><td>Which stages and gates a run has: <code>full</code> or <code>quick</code>. Set in the requirement, changed only by a human <code>reroute</code></td></tr>
+    <tr><td>Principles</td><td><code>principles.md</code>: the project's rules that always win. Spec Kit calls it a constitution</td></tr>
+    <tr><td>Clarify / Analyze</td><td><code>/aidlc-clarify</code> asks questions to remove ambiguity; <code>/aidlc-analyze</code> checks the documents are consistent. Not the same as the ANALYZE stage</td></tr>
     <tr><td>Skill</td><td>A Markdown file of instructions the AI follows for one stage</td></tr>
     <tr><td>Scope fence</td><td><code>allowed_files</code> in the plan: the only files the AI may change</td></tr>
     <tr><td>Seal</td><td>Copying the finished run into <code>.aidlc/records/</code> and committing it as evidence</td></tr>
