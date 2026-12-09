@@ -444,6 +444,24 @@ class Routes(Base):
         self.assertEqual(code, 1)
         self.assertTrue(any("max-files" in e and "reroute" in e for e in out["errors"]), out)
 
+    def test_sealed_record_does_not_count_against_line_limit(self):
+        # Regression: verify counted the sealed record's own lines, so a tiny quick change failed pre-push.
+        cfg_path = self.tmp / ".aidlc" / "config.json"
+        cfg = json.loads(cfg_path.read_text())
+        cfg["profiles"]["quick"]["limits"]["max_lines_changed"] = 20
+        cfg_path.write_text(json.dumps(cfg))
+        git(self.tmp, "commit", "-qam", "cfg")
+        self.set_profile("quick")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")
+        self.finish_from_plan()
+        rec_lines = aidlc.lines_changed("main", "HEAD")
+        self.assertGreater(rec_lines, 20)  # the record alone is over the limit
+        self.assertEqual(aidlc.verify_record(REQ, "main"), [])
+        code, _ = self.run_cli("verify", "--ci")
+        self.assertEqual(code, 0)
+
     def test_unknown_route_refused(self):
         self.set_profile("bogus")
         code, out = self.run_cli("next", REQ, "--client", "test")

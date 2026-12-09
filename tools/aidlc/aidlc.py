@@ -308,10 +308,12 @@ def deleted_files(base: str, head: str = "HEAD") -> list[str]:
     return [l.split("\t", 1)[1] for l in out.splitlines() if "\t" in l]
 
 
-def lines_changed(base: str, head: str = "HEAD") -> int:
+def lines_changed(base: str, head: str = "HEAD", exclude: Optional[list[str]] = None) -> int:
     total = 0
     for line in git("diff", "--numstat", base, head).splitlines():
         parts = line.split("\t")
+        if exclude and len(parts) >= 3 and path_match(parts[2], exclude):
+            continue
         if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
             total += int(parts[0]) + int(parts[1])
     return total
@@ -595,7 +597,7 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
     limits = cfg.get("limits", {}) if limits is None else limits
     hint = (f" (limit of route '{route}'; if the change really needs to be bigger, a human can move the run "
             f"to a larger route: python tools/aidlc/aidlc.py reroute {req} <route> --reason \"...\")") if route else ""
-    loc = lines_changed(base, head)
+    loc = lines_changed(base, head, exclude=record_glob)
     scoped = [f for f in files if not path_match(f, record_glob)]
     if len(scoped) > limits.get("max_files_changed", 10 ** 9):
         violations.append({"rule": "max-files",
