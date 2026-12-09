@@ -1,0 +1,15 @@
+{
+  "G3": {
+    "decision": "APPROVED",
+    "by": "Ashish Doke <ashishdo@cybage.com>",
+    "os_user": "ashishdo",
+    "host": "CVC2203",
+    "at": "2026-12-09T10:12:33Z",
+    "binding": {
+      "artifact": "review.md",
+      "artifact_sha256": "sha256:4a9b00700c529d15d4570b1f1b69ce6fe1110f5e6a96bde57472509a475af24c",
+      "head": "fa3306dd0143119551b4b019c578ffa9bd1c2019"
+    },
+    "comment": ""
+  }
+}
