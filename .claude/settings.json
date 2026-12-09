@@ -16,11 +16,16 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git add:*)",
-      "Bash(git commit -m:*)"
+      "Bash(git commit -m:*)",
+      "Bash(python tools/aidlc/aidlc.py trace:*)",
+      "Bash(python tools/aidlc/aidlc.py routes:*)"
     ],
     "deny": [
       "Bash(python tools/aidlc/aidlc.py approve:*)",
       "Bash(python tools/aidlc/aidlc.py reject:*)",
+      "Bash(python tools/aidlc/aidlc.py reroute:*)",
+      "Bash(python3 tools/aidlc/aidlc.py reroute:*)",
+      "Bash(py tools/aidlc/aidlc.py reroute:*)",
       "Bash(python tools/aidlc/aidlc.py unblock:*)",
       "Bash(python tools/aidlc/aidlc.py unlock:*)",
       "Bash(python tools/aidlc/aidlc.py halt:*)",

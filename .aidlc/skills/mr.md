@@ -11,8 +11,9 @@
    - **Acceptance criteria**: a checklist, `- [x] AC1 ... (evidence)`.
    - **Testing**: how it was tested, plus manual verification steps.
    - **AI disclosure**: which assistant(s) and model(s) worked on which stages (see the audit log),
-     the gates and approvers (from `approvals.json`), and the statement
-     "Generated with AIDLC. All gates approved by humans. AI did not merge."
+     the route (`profile` in `state.json`, plus any human `run.rerouted` events with their reason), the gates
+     on that route and their approvers (from `approvals.json`), and the statement
+     "Generated with AIDLC on the <route> route. All gates on this route approved by humans. AI did not merge."
 2. Run `complete`. The engine copies the whole run (state, audit log, approvals, artifacts) into
    `.aidlc/records/<ID>/` and commits it as the final commit of the branch.
 3. Relay the engine's final `message` to the user. It says how to push the branch and open the MR.

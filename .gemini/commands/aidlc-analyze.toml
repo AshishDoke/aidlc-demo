@@ -1,0 +1,15 @@
+# Invoked via: /aidlc-analyze LT-001
+description = "Read-only consistency check across an AIDLC run's requirement, spec, design, plan, tests and review."
+prompt = """
+# AIDLC consistency analysis (Gemini CLI adapter)
+
+Requirement ID: {{args}}
+
+Your client id is `gemini-cli`. If no ID was given above, ask for it.
+
+1. Read `.aidlc/skills/consistency.md` and follow it exactly.
+2. Start with `python tools/aidlc/aidlc.py trace <ID>` (read-only).
+3. **Do not modify any file, commit, or call `complete`.** The output is a report in chat.
+4. If the run waits at a gate and you found CRITICAL or HIGH problems, give the user the exact `reject` command to
+   run in **their own terminal**. Never run it yourself.
+"""

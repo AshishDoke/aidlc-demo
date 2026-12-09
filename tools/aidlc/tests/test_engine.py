@@ -82,7 +82,8 @@ class Base(unittest.TestCase):
         git(self.tmp, "add", "-A")
         git(self.tmp, "commit", "-q", "-m", "init")
         os.environ["AIDLC_ROOT"] = str(self.tmp)
-        os.environ.pop("CLAUDECODE", None)
+        for var in aidlc.AGENT_ENV_VARS:  # the suite may itself run inside an agent's shell
+            os.environ.pop(var, None)
 
     def tearDown(self):
         os.environ.pop("AIDLC_ROOT", None)
@@ -327,6 +328,273 @@ class Guardrails(Base):
         code, out = self.run_cli("next", REQ, "--client", "test")
         self.assertEqual(out["stage"], "ANALYZE")
         self.assertTrue(any("source changed" in n.lower() for n in out["notices"]))
+
+
+AFFECTED = "## Affected files\n| Path | Change |\n|---|---|\n| src/hello.txt | create |\n"
+TEST_REPORT = "## Summary\n## Acceptance criteria evidence\nAC1 ok AC2 ok\n## Test results\npass\n"
+REVIEW = ("## Summary\n## Acceptance criteria verification\nAC1 AC2\n## Code quality\n## Security\n"
+          "## Guardrail report\n## Recommendation\n")
+MR = "## Summary\n## Changes\n## Acceptance criteria\n## Testing\n## AI disclosure\n"
+
+
+class Routes(Base):
+    def set_profile(self, line):
+        p = self.tmp / "requirements" / f"{REQ}.md"
+        p.write_text(REQUIREMENT.replace("depends_on: []\n", f"depends_on: []\nprofile: {line}\n"), encoding="utf-8")
+        git(self.tmp, "commit", "-qam", "set route")
+
+    def reroute(self, profile, reason="test reason"):
+        return aidlc.do_reroute(REQ, profile, reason, ask=lambda _: "REROUTE", interactive=False)
+
+    def finish_from_plan(self):
+        """Drive a run that is at PLAN to DONE (G3 approved by the simulated human)."""
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("plan.md", PLAN + AFFECTED)
+        code, out = self.complete("PLAN")
+        self.assertEqual(code, 0, out)
+        self.run_cli("next", REQ, "--client", "test")
+        self.implement()
+        code, out = self.complete("IMPLEMENT")
+        self.assertEqual(code, 0, out)
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("test-report.md", TEST_REPORT)
+        code, out = self.complete("TEST")
+        self.assertEqual(code, 0, out)
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("review.md", REVIEW)
+        code, out = self.complete("REVIEW")
+        self.assertEqual(out["status"], "AWAITING_APPROVAL", out)
+        self.approve("G3")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("mr.md", MR)
+        code, out = self.complete("MR")
+        self.assertEqual(out["status"], "DONE", out)
+
+    def test_front_matter_comments_are_ignored(self):
+        meta = aidlc.parse_front_matter("---\ndepends_on: []   # optional\nprofile: quick  # suggested: tiny\n---\nx\n")
+        self.assertEqual(meta["depends_on"], [])
+        self.assertEqual(meta["profile"], "quick")
+
+    def test_quick_route_skips_g1_g2_and_verifies(self):
+        self.set_profile("quick   # suggested: small change to one screen")
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual(out["profile"], "quick")
+        self.assertNotIn("G1", out["route"])
+        self.assertTrue(any("no human G1" in n for n in out["route_notes"]))
+        self.write_art("spec.md", SPEC)
+        code, out = self.complete("ANALYZE")
+        self.assertEqual(out["next_stage"], "PLAN", out)  # no gate, no DESIGN
+
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual(out["stage"], "PLAN")
+        self.write_art("plan.md", PLAN)
+        code, out = self.complete("PLAN")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("Affected files" in e for e in out["errors"]), out)
+
+        self.finish_from_plan()
+        self.assertEqual(aidlc.verify_record(REQ, "main"), [])
+        code, _ = self.run_cli("verify", "--ci")
+        self.assertEqual(code, 0)
+
+        # Tampering: a sealed record whose requirement claims another route than main's is rejected.
+        rec_req = self.tmp / ".aidlc" / "records" / REQ / "artifacts" / "requirement.md"
+        rec_req.write_text(rec_req.read_text().replace("profile: quick", "profile: full"))
+        errors = aidlc.verify_record(REQ, "main")
+        self.assertTrue(any(e.startswith("route:") for e in errors), errors)
+
+    def test_sealed_state_route_tampering_detected(self):
+        self.to_implement()  # full route
+        st = json.loads((self.tmp / ".aidlc/runs" / REQ / "state.json").read_text())
+        self.assertEqual(st["profile"], "full")
+        self.implement()
+        self.complete("IMPLEMENT")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("test-report.md", TEST_REPORT)
+        self.complete("TEST")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("review.md", REVIEW)
+        self.complete("REVIEW")
+        self.approve("G3")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("mr.md", MR)
+        self.complete("MR")
+        self.assertEqual(aidlc.verify_record(REQ, "main"), [])
+        sealed = self.tmp / ".aidlc" / "records" / REQ / "state.json"
+        data = json.loads(sealed.read_text())
+        data["profile"] = "quick"
+        sealed.write_text(json.dumps(data))
+        self.assertTrue(any("sealed state says route" in e for e in aidlc.verify_record(REQ, "main")))
+
+    def test_quick_route_has_smaller_limits(self):
+        self.set_profile("quick")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("plan.md", PLAN + AFFECTED)
+        self.complete("PLAN")
+        self.run_cli("next", REQ, "--client", "test")
+        self.implement()
+        for i in range(6):
+            (self.tmp / "src" / f"f{i}.txt").write_text("x\n")
+        git(self.tmp, "add", "-A")
+        git(self.tmp, "commit", "-q", "-m", f"[{REQ}][T1] more files")
+        code, out = self.complete("IMPLEMENT")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("max-files" in e and "reroute" in e for e in out["errors"]), out)
+
+    def test_unknown_route_refused(self):
+        self.set_profile("bogus")
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertFalse(out["ok"])
+        self.assertIn("Unknown route", out["error"])
+
+    def test_route_that_drops_mandatory_stage_refused(self):
+        cfg_path = self.tmp / ".aidlc" / "config.json"
+        cfg = json.loads(cfg_path.read_text())
+        cfg["profiles"]["nogate"] = {"stages": ["ANALYZE", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "MR"]}
+        cfg_path.write_text(json.dumps(cfg))
+        git(self.tmp, "commit", "-qam", "cfg")
+        self.set_profile("nogate")
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertFalse(out["ok"])
+        self.assertIn("never be skipped", out["error"])
+
+    def test_reroute_escalates_back_to_missing_gate(self):
+        self.set_profile("quick")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("plan.md", PLAN + AFFECTED)
+        self.complete("PLAN")
+        st = self.reroute("full", "it changes how balances are counted")
+        self.assertEqual((st["stage"], st["status"]), ("G1", "AWAITING_APPROVAL"))
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual(out["action"], "STOP")
+        self.approve("G1")
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual(out["stage"], "DESIGN")
+
+    def test_reroute_downgrade_then_verify(self):
+        self.run_cli("next", REQ, "--client", "test")  # full route (no profile in the requirement)
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")  # now waiting at G1
+        st = self.reroute("quick", "label change only")
+        self.assertEqual((st["stage"], st["status"]), ("PLAN", "PENDING"))
+        self.finish_from_plan()
+        self.assertEqual(aidlc.verify_record(REQ, "main"), [])
+
+    def test_reroute_is_human_only_and_needs_reason(self):
+        self.run_cli("next", REQ, "--client", "test")
+        with self.assertRaises(aidlc.AidlcError):
+            self.reroute("quick", reason="")
+        os.environ["CLAUDECODE"] = "1"
+        try:
+            with self.assertRaises(aidlc.AidlcError):
+                aidlc.do_reroute(REQ, "quick", "x", ask=lambda _: "REROUTE", interactive=True)
+        finally:
+            os.environ.pop("CLAUDECODE", None)
+        deny = aidlc.guard_decision({"tool_name": "Bash", "tool_input": {
+            "command": f"python tools/aidlc/aidlc.py reroute {REQ} quick --reason x"}})
+        self.assertIsNotNone(deny)
+
+    def test_plan_cannot_cover_unknown_ac(self):
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")
+        self.approve("G1")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("design.md", DESIGN)
+        self.complete("DESIGN")
+        self.approve("G2")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("plan.md", PLAN.replace('"AC1", "AC2"', '"AC1", "AC2", "AC9"'))
+        code, out = self.complete("PLAN")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("not in spec.md" in e and "AC9" in e for e in out["errors"]), out)
+
+    def test_trace_matrix(self):
+        self.to_implement()
+        self.implement()
+        code, out = self.run_cli("trace", REQ)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["acceptance_criteria"], ["AC1", "AC2"])
+        self.assertEqual(out["matrix"][0]["committed"], ["T1"])
+        self.write_art("test-report.md", "## Summary\nAC1 only\n")
+        code, out = self.run_cli("trace", REQ)
+        self.assertEqual(code, 1)
+        self.assertIn("AC2 is not mentioned in test-report.md", out["issues"])
+
+    def test_principles_file_is_a_stage_input(self):
+        ctx = self.tmp / ".aidlc" / "context"
+        ctx.mkdir(parents=True, exist_ok=True)
+        (ctx / "principles.md").write_text("# Principles\n")
+        git(self.tmp, "add", "-A")
+        git(self.tmp, "commit", "-q", "-m", "principles")
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertIn(".aidlc/context/principles.md", out["inputs"])
+
+    def test_routes_command(self):
+        code, out = self.run_cli("routes")
+        self.assertEqual(out["default"], "full")
+        self.assertEqual(out["routes"]["quick"]["gates"], ["G3"])
+        self.assertEqual(out["routes"]["quick"]["limits"]["max_files_changed"], 5)
+
+
+class Gemini(Base):
+    """Gemini CLI sends the same hook JSON shape as Claude, with its own tool names."""
+
+    def gemini(self, tool, **tool_input):
+        return aidlc.guard_decision({"hook_event_name": "BeforeTool", "tool_name": tool, "tool_input": tool_input})
+
+    def test_guard_understands_gemini_tools(self):
+        self.to_implement()
+        state = str(self.tmp / ".aidlc" / "runs" / REQ / "state.json")
+        self.assertIsNotNone(self.gemini("write_file", file_path=state, content="{}"))
+        self.assertIsNotNone(self.gemini("replace", file_path="README.md", old_string="a", new_string="b"))
+        self.assertIsNone(self.gemini("write_file", file_path="src/a.cs", content="x"))
+        self.assertIsNotNone(self.gemini("write_file", file_path=".gemini/settings.json", content="{}"))
+        self.assertIsNotNone(self.gemini("replace", file_path="GEMINI.md", old_string="a", new_string="b"))
+        for cmd in (f"python tools/aidlc/aidlc.py approve {REQ} G1",
+                    f"py tools/aidlc/aidlc.py reroute {REQ} quick --reason x",
+                    "git push origin main"):
+            self.assertIsNotNone(self.gemini("run_shell_command", command=cmd), cmd)
+        self.assertIsNone(self.gemini("run_shell_command", command=f"python tools/aidlc/aidlc.py next {REQ}"))
+        self.assertIsNone(self.gemini("read_file", file_path=state))
+
+    def test_human_commands_refuse_gemini_shell(self):
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("spec.md", SPEC)
+        self.complete("ANALYZE")
+        os.environ["GEMINI_CLI"] = "1"
+        try:
+            with self.assertRaises(aidlc.AidlcError):
+                aidlc.do_decision(REQ, "G1", "APPROVED", ask=lambda _: "APPROVE", interactive=True)
+            with self.assertRaises(aidlc.AidlcError):
+                aidlc.do_reroute(REQ, "quick", "x", ask=lambda _: "REROUTE", interactive=True)
+        finally:
+            os.environ.pop("GEMINI_CLI", None)
+
+    def test_hook_log_records_gemini_tool_use(self):
+        self.run_cli("next", REQ, "--client", "test")
+        payload = {"hook_event_name": "AfterTool", "tool_name": "write_file",
+                   "tool_input": {"file_path": str(self.art("spec.md")), "content": "x"}}
+        old = sys.stdin
+        sys.stdin = io.StringIO(json.dumps(payload))
+        try:
+            code = aidlc.main(["hook-log", "--client", "gemini-cli"])
+        finally:
+            sys.stdin = old
+        self.assertEqual(code, 0)
+        events = [json.loads(l) for l in (self.tmp / ".aidlc" / "runs" / REQ / "audit.jsonl").read_text().splitlines()]
+        last = events[-1]
+        self.assertEqual(last["actor"], "ai:gemini-cli")
+        self.assertEqual(last["action"], "tool.use")
+        self.assertEqual(last["tool"], "write_file")
+        self.assertTrue(last["target"].endswith("artifacts/spec.md"))
+        self.assertEqual(aidlc.verify_chain(self.tmp / ".aidlc" / "runs" / REQ / "audit.jsonl"), [])
 
 
 if __name__ == "__main__":

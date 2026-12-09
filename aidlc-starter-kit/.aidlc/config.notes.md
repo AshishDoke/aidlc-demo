@@ -1,0 +1,96 @@
+# Notes on `.aidlc/config.json`
+
+`config.json` must stay plain JSON, because the engine reads it with Python's `json.loads`, which doesn't allow comments. These
+notes explain each setting instead. Where a key is missing, the engine uses the default shown here.
+
+`config.json` is a protected file: an AI run must never change it, and a run that does fails its guardrail scan. Change it by
+hand on `main`, commit it on its own, and make the change when no run is in progress.
+
+## Settings you must change before the first run
+| Setting | Starter value | Change it to |
+|---|---|---|
+| `project` | `"My Project"` | Your project's name (display only). |
+| `test_command` | a command that fails on purpose | The command that runs your **whole** test suite from the repository root, for example `dotnet test src/MyApp.sln`, `npm test`, `mvn -q test`, `pytest -q`. The engine runs it itself in TEST. |
+
+## General
+
+| Setting | Default | What it does |
+|---|---|---|
+| `version` | `1` | The format version of this file. |
+| `base_branch` | `"main"` | The branch every run starts from and every merge request targets. The run records its commit as `base_sha` and checks all changes against it. |
+| `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/ABC-001`. |
+| `requirements_dir` | `"requirements"` | The folder the requirement is read from: `<dir>/<ID>.md`. |
+| `id_pattern` | `^[A-Z][A-Z0-9]+-[0-9]+$` | Requirement IDs must match this pattern: capital letters, a dash and a number, such as `ABC-001`. |
+| `lock_minutes` | `120` | How long a run is locked to the client working on it. Another client can't take over until the lock runs out, or a human runs `aidlc.py unlock <ID>`. |
+
+## Tests
+
+| Setting | Default | What it does |
+|---|---|---|
+| `test_command` | (none) | The command the engine runs itself in TEST to prove the tests pass. A plan's own `test_command` overrides it. |
+| `test_timeout_seconds` | `900` | If the tests take longer than this (15 minutes), the stage fails. |
+
+## Budgets and limits
+
+| Setting | Default | What it does |
+|---|---|---|
+| `budgets.max_failed_completes_per_stage` | `5` | After this many failed `complete` attempts on one stage, the run becomes **BLOCKED** and a human has to unblock it. |
+| `limits.max_files_changed` | `30` | The most files a run may change, not counting its own record files. More is a `max-files` violation. |
+| `limits.max_lines_changed` | `3000` | The most lines a run may change, measured from `base_sha`. More is a `max-lines` violation. |
+| `limits.max_tasks` | `12` | The most tasks (T1, T2, …) one run's plan may have. Each task becomes its own tagged commit in IMPLEMENT. A bigger plan fails PLAN and has to be reworked, or the requirement split. |
+
+## Routes (`profiles`)
+
+A **route** is the list of stages and human gates a run goes through. Each requirement picks one with `profile:` in
+its front matter; without it, the run uses `default_profile`. List the routes with `python tools/aidlc/aidlc.py routes`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `default_profile` | `"full"` | The route for requirements that don't name one (and for Jira intake). |
+| `profiles.<name>.description` | | Plain-language "when to use this route". `/aidlc-requirement` shows it when suggesting a route. |
+| `profiles.<name>.stages` | | The stages in lifecycle order. |
+| `profiles.<name>.limits` | (top-level `limits`) | Overrides `max_files_changed`, `max_lines_changed` and `max_tasks` for runs on this route. |
+
+The engine refuses a route that:
+- drops a stage that can never be skipped: `ANALYZE`, `PLAN`, `IMPLEMENT`, `TEST`, `REVIEW`, `G3`, `MR`. The spec
+  anchors the acceptance criteria, the plan is the scope fence, the engine runs the tests, and a human always sees
+  the code before the merge request;
+- lists `DESIGN` without `G2` or the other way round;
+- changes the lifecycle order, or names an unknown stage.
+
+So `G1`, and `DESIGN` + `G2` together, are the parts a route may leave out. The starter routes:
+
+| Route | Stages | Limits |
+|---|---|---|
+| `full` | ANALYZE → G1 → DESIGN → G2 → PLAN → IMPLEMENT → TEST → REVIEW → G3 → MR | the top-level `limits` |
+| `quick` | ANALYZE → PLAN → IMPLEMENT → TEST → REVIEW → G3 → MR | 5 files, 300 lines, 4 tasks |
+
+You can add your own, for example a `standard` route with G1 but no DESIGN:
+`["ANALYZE", "G1", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"]`.
+
+When a route has no DESIGN, PLAN must contain an `## Affected files` section. A human moves a running requirement to
+another route with `python tools/aidlc/aidlc.py reroute <ID> <route> --reason "..."` (see the README). Renaming or
+removing a route that sealed records used makes their CI `verify` fail, so add new routes instead of renaming.
+
+## Required sections
+
+`required_sections` lists the headings that must appear in each stage's artifact. A stage can't complete while one is
+missing. The engine only checks that each heading exists, not what is written under it. The benefit is for the human: at
+G1, G2 and G3 the documents always have the same sections, so nothing important is skipped. If you rename a heading here,
+rename it in the matching `.aidlc/templates/*.md` file as well.
+
+## Jira
+
+| Setting | Default | What it does |
+|---|---|---|
+| `jira.enabled` | `false` | When `true`, the requirement is read from the Jira issue with that key instead of `requirements/<ID>.md`. Not yet tested against a live Jira instance. |
+| `jira.url_env` / `user_env` / `token_env` | `JIRA_URL`, `JIRA_USER`, `JIRA_TOKEN` | The **names** of the environment variables that hold the Jira address and login. Never put the values themselves in this file. |
+
+## Merge request
+
+| Setting | Default | What it does |
+|---|---|---|
+| `mr.ai_may_push_feature_branch` | `false` | When `true`, the final message of a run gives the push command and a `glab mr create` command, which the AI may run. When `false`, a human pushes the branch and opens the MR. Either way, a human always reviews and merges. |
+
+`glab` is GitLab's tool. On GitHub, open a pull request in the web UI (or with `gh pr create`) instead, using
+`.aidlc/records/<ID>/artifacts/mr.md` as the description.

@@ -34,6 +34,39 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | `limits.max_lines_changed` | `3000` | The most lines a run may change, measured from `base_sha`. More is a `max-lines` violation. |
 | `limits.max_tasks` | `12` | The most tasks (T1, T2, …) one run's plan may have. Each task becomes its own tagged commit in IMPLEMENT. A bigger plan fails PLAN and has to be reworked, or the requirement split. Default 12. This is **not** a limit on how many requirements run at once. |
 
+## Routes (`profiles`)
+
+A **route** is the list of stages and human gates a run goes through. Each requirement picks one with `profile:` in
+its front matter; without it, the run uses `default_profile`. List the routes with `python tools/aidlc/aidlc.py routes`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `default_profile` | `"full"` | The route for requirements that don't name one (and for Jira intake). |
+| `profiles.<name>.description` | | Plain-language "when to use this route". `/aidlc-requirement` shows it when suggesting a route. |
+| `profiles.<name>.stages` | | The stages in lifecycle order. |
+| `profiles.<name>.limits` | (top-level `limits`) | Overrides `max_files_changed`, `max_lines_changed` and `max_tasks` for runs on this route. |
+
+The engine refuses a route that:
+- drops a stage that can never be skipped: `ANALYZE`, `PLAN`, `IMPLEMENT`, `TEST`, `REVIEW`, `G3`, `MR`. The spec
+  anchors the acceptance criteria, the plan is the scope fence, the engine runs the tests, and a human always sees
+  the code before the merge request;
+- lists `DESIGN` without `G2` or the other way round;
+- changes the lifecycle order, or names an unknown stage.
+
+So `G1`, and `DESIGN` + `G2` together, are the parts a route may leave out. The starter routes:
+
+| Route | Stages | Limits |
+|---|---|---|
+| `full` | ANALYZE → G1 → DESIGN → G2 → PLAN → IMPLEMENT → TEST → REVIEW → G3 → MR | the top-level `limits` |
+| `quick` | ANALYZE → PLAN → IMPLEMENT → TEST → REVIEW → G3 → MR | 5 files, 300 lines, 4 tasks |
+
+You can add your own, for example a `standard` route with G1 but no DESIGN:
+`["ANALYZE", "G1", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"]`.
+
+When a route has no DESIGN, PLAN must contain an `## Affected files` section. A human moves a running requirement to
+another route with `python tools/aidlc/aidlc.py reroute <ID> <route> --reason "..."` (see the README). Renaming or
+removing a route that sealed records used makes their CI `verify` fail, so add new routes instead of renaming.
+
 ## Required sections
 
 `required_sections` lists the headings that must appear in each stage's artifact. A stage can't complete while one is

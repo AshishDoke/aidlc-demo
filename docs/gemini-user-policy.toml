@@ -1,0 +1,22 @@
+# Optional extra layer for Gemini CLI users: deny AIDLC human-only commands in the policy engine.
+#
+# Gemini CLI 0.72 ignores project-level policies (.gemini/policies, issue #18186), so this file must be installed
+# per user. Copy it to:
+#   Windows:     %USERPROFILE%\.gemini\policies\aidlc.toml
+#   macOS/Linux: ~/.gemini/policies/aidlc.toml
+# AIDLC is safe without it (the BeforeTool hook and the engine's GEMINI_CLI check refuse these commands), but this
+# stops them before the hook even runs.
+
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = '.*aidlc\.py\s+(approve|reject|reroute|unblock|unlock|halt|unhalt)\b'
+decision = "deny"
+priority = 900
+denyMessage = "AIDLC: approve, reject, reroute, unblock, unlock, halt and unhalt are human-only. Ask the user to run it in their own terminal."
+
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = '.*git\s+(push\s+.*\b(main|master)\b|push\s+.*--force|merge|rebase|config)\b'
+decision = "deny"
+priority = 900
+denyMessage = "AIDLC: this git command is not allowed for agents."

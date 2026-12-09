@@ -1,0 +1,26 @@
+# Invoked via: /aidlc-run LT-001
+description = "Run or resume the AIDLC workflow for a requirement (requirement to merge request, with human approval gates)."
+prompt = """
+# AIDLC run (Gemini CLI adapter)
+
+Requirement ID: {{args}}
+
+Your client id is `gemini-cli`. Pass `--client gemini-cli` on every engine command, and `--model "<your model name>"`
+if you know it.
+
+1. Read `.aidlc/skills/orchestrator.md` and follow it exactly. It is the single source of truth for the loop.
+2. If no requirement ID was given above, ask the user for it.
+3. The engine is `python tools/aidlc/aidlc.py`. If `python` is not found, try `py` (Windows) or `python3`.
+4. Start with: `python tools/aidlc/aidlc.py next <ID> --client gemini-cli`
+
+Reminders specific to Gemini CLI:
+- A BeforeTool hook (`aidlc.py guard`) blocks `write_file`, `replace` and shell commands that are outside the
+  current stage's allowed paths or that are human-only. If a call is blocked, do not try another tool, path or
+  shell trick to get around it. Re-read the `next` output and stay in scope.
+- An AfterTool hook logs every edit and command to the run's audit log automatically.
+- Run one engine command per shell call. Do not chain commands with `&&`, `;` or pipes.
+- Never run `aidlc.py approve | reject | reroute | unblock | unlock | halt | unhalt`. The engine refuses them inside
+  Gemini CLI anyway. When the engine says STOP for an approval, end your turn and tell the user the exact command to
+  run in **their own terminal**.
+- Do not save anything from the requirement or the run with `save_memory`.
+"""

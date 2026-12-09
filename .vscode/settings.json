@@ -2,9 +2,9 @@
   // Copilot agent: never auto-approve terminal commands that are human-only in AIDLC.
   // (Setting names follow VS Code's Copilot chat terminal auto-approve feature; verify against your VS Code version.)
   "chat.tools.terminal.autoApprove": {
-    "/aidlc\\.py\\s+(approve|reject|unblock|unlock|halt|unhalt)/": false,
+    "/aidlc\\.py\\s+(approve|reject|reroute|unblock|unlock|halt|unhalt)/": false,
     "/git\\s+(push|merge|rebase|reset|config)/": false,
-    "/aidlc\\.py\\s+(next|complete|check|log|status)/": true,
+    "/aidlc\\.py\\s+(next|complete|check|log|status|trace|routes)/": true,
     "dotnet build": true,
     "dotnet test": true
   },

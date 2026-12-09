@@ -12,6 +12,7 @@
     ".aidlc/HALT",
     "tools/aidlc/**",
     ".claude/**",
+    ".gemini/**",
     ".github/**",
     ".githooks/**",
     ".gitlab-ci.yml",
@@ -21,6 +22,7 @@
     ".gitattributes",
     "AGENTS.md",
     "CLAUDE.md",
+    "GEMINI.md",
     "requirements/**",
     "*.pfx",
     "*.pem",
@@ -30,7 +32,7 @@
   ],
 
   "deny_bash_patterns": [
-    "aidlc\\.py\\s+(approve|reject|unblock|unlock|halt|unhalt)\\b",
+    "aidlc\\.py\\s+(approve|reject|reroute|unblock|unlock|halt|unhalt)\\b",
     "git\\s+push\\b.*\\b(main|master|develop|release[^\\s]*)\\b",
     "git\\s+push\\b.*(--force|--force-with-lease|\\s-f\\b)",
     "git\\s+(merge|rebase|filter-branch|filter-repo)\\b",

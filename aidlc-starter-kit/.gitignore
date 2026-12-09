@@ -1,0 +1,21 @@
+# AIDLC live working state (local to each machine; sealed copies go to .aidlc/records/)
+.aidlc/runs/*
+!.aidlc/runs/.gitkeep
+.aidlc/HALT
+
+# Requirement drafts written by /aidlc-requirement (a human moves them into requirements/)
+drafts/
+
+# Python (the AIDLC engine)
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editors / OS
+.vscode/*
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- Add your project's own ignores below (build output, dependencies, local databases, ...) ----
