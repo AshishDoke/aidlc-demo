@@ -1,0 +1,16 @@
+# Invoked via: /aidlc-read docs/GUARDRAILS.md   or   /aidlc-read LT-007 spec   (add --edge for Edge)
+description = "Open a Markdown file or an AIDLC artifact as a page that reads itself aloud."
+prompt = """
+# Read a Markdown file aloud (Gemini CLI adapter)
+
+Arguments: {{args}}
+
+They are a Markdown file path, a requirement ID (e.g. LT-007), or an ID and an artifact name
+(e.g. LT-007 spec; also design, plan, notes, tests, review, mr, feedback), optionally followed by --edge.
+
+1. Run exactly one shell command: `python tools/mdread/mdread.py <the arguments above>`
+2. Tell the user in one or two lines that the page is open: click any paragraph to start reading from there, or
+   select text and press "Read selection".
+3. Do not read the file into the chat, summarise it, or open it yourself. The browser does the reading.
+4. If the command says no file was found, show the paths it tried and ask which file the user meant.
+"""
