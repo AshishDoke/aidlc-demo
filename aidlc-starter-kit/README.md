@@ -48,6 +48,7 @@ quick            ANALYZE ──────────────────�
 | `/aidlc-clarify <ID>` | Asks up to 5 targeted questions and records the answers in the draft or spec | Before G1, or before PLAN on `quick` (the ANALYZE stage does it automatically on routes without G1) |
 | `/aidlc-analyze <ID>` | **Read-only** consistency report across requirement, spec, design, plan, tests and review: coverage, contradictions, ambiguity, principle violations | Any time, especially before approving a gate |
 | `python tools/aidlc/aidlc.py trace <ID>` | Deterministic AC → task → commit → test-report matrix | Any time |
+| `python tools/mdread/mdread.py <ID> spec` (or `/aidlc-read`, once installed) | Opens a requirement or run artifact as a page that reads itself aloud. No AI tokens | Before approving a gate, when a document is long |
 
 The project's non-negotiable rules live in `.aidlc/context/principles.md` (Spec Kit calls this a constitution). Every
 stage reads it, DESIGN checks against it, and REVIEW reports on it.
@@ -71,7 +72,7 @@ stage reads it, DESIGN checks against it, and REVIEW reports on it.
 ---
 
 ## What's in this kit
-ft
+
 | Path | What it is | Do you change it? |
 |---|---|---|
 | `tools/aidlc/aidlc.py` (+ `tests/`) | The engine. Python standard library only, no LLM calls | **No** |
@@ -95,6 +96,7 @@ ft
 | `.gitlab-ci.yml`, `.gitlab/CODEOWNERS` | CI backstop (engine tests + `verify` on every MR) and owners | **Yes**: build job, owner groups |
 | `.gitignore`, `.gitattributes` | AIDLC entries (run state ignored, records kept with LF) | Merge with your own |
 | `docs/ARCHITECTURE.md`, `docs/GUARDRAILS.md`, `docs/REVIEW-NOTES.md` | How it works, every guardrail, known limitations | No (read them) |
+| `tools/mdread/` (optional) | Read-aloud viewer: opens any `.md` file or run artifact as a page that reads itself aloud. Standard Python only; uses no AI tokens. See `tools/mdread/README.md` | No. To get `/aidlc-read`, copy the files in `tools/mdread/install/` into `.claude/`, `.gemini/` and `.github/` |
 
 ---
 
@@ -174,7 +176,7 @@ In `.aidlc/policies/guardrails.json`:
 git add -A
 git commit -m "Add AIDLC framework"
 git config core.hooksPath .githooks                     # each developer, once per clone: enables the pre-push verify gate
-python -m unittest discover -s tools/aidlc/tests -v      # engine self-test: 29 tests, all should pass
+python -m unittest discover -s tools/aidlc/tests -v      # engine self-test: 30 tests, all should pass
 ```
 Push `main`. Every developer who clones the repo runs the `git config core.hooksPath .githooks` line once.
 
