@@ -143,11 +143,51 @@ fewer questions and surprises you get at G1 and G2.
 - `project`: your project's name.
 - `test_command`: the command that runs your whole test suite from the repo root, for example `dotnet test src/MyApp.sln`,
   `npm test`, `mvn -q test` or `pytest -q`. **The starter value fails on purpose**, so you can't forget it.
+  No tests in the project yet? See [No existing tests?](#no-existing-tests) below first.
 - Check `limits` (files, lines and tasks per run) and `base_branch`.
 - Leave `mr.ai_may_push_feature_branch` as `false` until your team is comfortable. When it's `true`, the AI may push the
   feature branch itself. It never merges either way.
 
 Every setting is explained in `.aidlc/config.notes.md`.
+
+#### No existing tests?
+In TEST the engine runs `test_command` itself and fails the stage on a non-zero exit. REVIEW won't start without a
+passing run. With no tests at all, most runners fail: `pytest` exits 5 when it finds no tests, a default `npm test`
+exits 1, and `dotnet test` / `mvn test` fail without a test project. So a run can't get past TEST.
+
+1. **Add a test project once, as part of setup, not through an AIDLC run.** Add your stack's test framework
+   (xUnit/NUnit, Jest/Vitest, pytest, JUnit…), write one real smoke test, and check that the suite passes. Commit it
+   with the kit. A framework setup touches many files and doesn't match any acceptance criterion, so it doesn't fit a run's
+   plan or limits.
+2. **Point the kit at it:** set `test_command` here, describe where tests live in `.aidlc/context/project.md`, match
+   `test_file_globs` in step 5, allow the command in step 4, and use it in CI in step 6.
+3. **Let AIDLC grow the tests.** In TEST, the AI must add a test for every acceptance criterion that has none. It can only
+   write files in the plan's `allowed_files`, so at PLAN make sure the test files are listed. Coverage grows with each
+   requirement.
+
+Not sure how to do step 1? Paste this prompt into your AI assistant:
+```text
+Add a test setup to this repository. There are no tests yet.
+1. Find the language, framework and build tool. Pick the standard test framework for them.
+2. Create a test project or folder the usual way for this stack. Add only what tests need (dependencies, config).
+3. Write 1-3 small real tests for existing code: no empty or always-true asserts, no skips.
+4. Run the tests from the repo root until they pass. Don't change application code to make them pass.
+5. Don't edit .aidlc/, .claude/, .gemini/, .github/, .gitlab*, tools/aidlc/. Don't commit.
+6. At the end, list:
+   - the files you added or changed
+   - the exact test command (for test_command in .aidlc/config.json)
+   - the glob for the test files (for test_file_globs in .aidlc/policies/guardrails.json)
+   - the skip syntax of the framework (for test_skip_patterns)
+   - one line for .aidlc/context/project.md about where tests live and how they're named
+```
+Review what it added, paste the listed values into those files yourself, and commit.
+
+**Don't** set `test_command` to `exit 0` or `echo ok`. The engine would pass it, but that removes the TEST guardrail.
+
+**If automated tests really aren't possible yet** (for example, legacy code with no harness), make `test_command` at
+least run the build (and a linter if you have one), so a broken compile still blocks the run. Say so in
+`.aidlc/context/principles.md`. In `test-report.md`, give the manual check for each acceptance criterion so reviewers
+know the evidence is manual. Treat this as temporary.
 
 ### 4. Allow your build and test commands for the AI
 - **Claude Code:** add them to `permissions.allow` in `.claude/settings.json`, for example `"Bash(npm test:*)"` or
