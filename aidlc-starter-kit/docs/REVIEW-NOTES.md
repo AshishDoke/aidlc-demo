@@ -61,11 +61,11 @@ Written for reviewers (Codex, Copilot, humans). These are deliberate trade-offs 
 ```
 python -m unittest discover -s tools/aidlc/tests -v
 ```
-29 tests cover: the full lifecycle to a sealed record plus CI verify, approval revocation on edit, rejection
+30 tests cover: the full lifecycle to a sealed record plus CI verify, approval revocation on edit, rejection
 feedback, the BLOCKED budget, scope violation, secret and skipped-test detection, failing tests, audit tampering,
 guard decisions, refusing approval inside an agent session, the kill switch, the dependency gate, requirement
 source drift, and for routes: the quick route end to end with CI verify, route tampering in the sealed requirement
-and in the sealed state, the quick route's size limits, unknown and invalid routes, escalating and downgrading with
+and in the sealed state, the quick route's size limits (with the sealed record left out of the line count), unknown and invalid routes, escalating and downgrading with
 `reroute` (and verify afterwards), `reroute` being human-only, plans covering unknown ACs, `trace`, `routes`, the
 principles file as a stage input, front-matter comments, and for Gemini CLI: the guard with Gemini's tool names,
 refusing human-only commands when `GEMINI_CLI` is set, and AfterTool audit logging.
