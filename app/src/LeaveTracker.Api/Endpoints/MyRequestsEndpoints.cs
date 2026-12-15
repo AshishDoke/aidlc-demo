@@ -40,6 +40,25 @@ public static class MyRequestsEndpoints
             }
         });
 
+        app.MapDelete("/api/my/requests/{id}", async (int id, HttpContext http, LeaveDbContext db, LeaveRequestService service, CancellationToken ct) =>
+        {
+            var (me, whoError) = await CurrentEmployee.ResolveAsync(http, db, ct);
+            if (me is null)
+            {
+                return whoError!;
+            }
+
+            try
+            {
+                var request = await service.CancelAsync(id, me.Id, ct);
+                return Results.Ok(LeaveRequestResponse.From(request));
+            }
+            catch (RuleViolationException ex)
+            {
+                return ex.ToResult();
+            }
+        });
+
         return app;
     }
 }

@@ -307,4 +307,36 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         await db.SaveChangesAsync(ct);
         return request;
     }
+
+    public async Task<LeaveRequest> CancelAsync(int requestId, int employeeId, CancellationToken ct = default)
+    {
+        var request = await db.LeaveRequests
+            .Include(r => r.Employee)
+            .SingleOrDefaultAsync(r => r.Id == requestId, ct)
+            ?? throw new RuleViolationException("requestId", $"No leave request with id {requestId}.", RuleKind.NotFound);
+
+        if (request.EmployeeId != employeeId)
+        {
+            throw new RuleViolationException(
+                "requestId", "You can only cancel your own leave requests.", RuleKind.Forbidden);
+        }
+
+        if (request.Status != LeaveStatus.Pending)
+        {
+            throw new RuleViolationException(
+                "status", $"This request is already {request.Status.ToString().ToLowerInvariant()}; only pending requests can be cancelled.", RuleKind.Conflict);
+        }
+
+        if (request.FirstDay < Today())
+        {
+            throw new RuleViolationException(
+                "firstDay", "This request has already started and can no longer be cancelled.", RuleKind.Conflict);
+        }
+
+        request.Status = LeaveStatus.Cancelled;
+        // This is a simplification. In a real system, we'd need to consider the leave year and other factors.
+        request.Employee.LeaveBalance += request.WorkingDays;
+        await db.SaveChangesAsync(ct);
+        return request;
+    }
 }
