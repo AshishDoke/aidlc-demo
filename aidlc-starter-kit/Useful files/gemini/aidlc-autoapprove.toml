@@ -1,0 +1,77 @@
+# Gemini CLI policy: auto-approve the routine shell commands of an AIDLC run, and nothing else.
+#
+# INSTALL: copy this file to   %USERPROFILE%\.gemini\policies\aidlc-autoapprove.toml
+#   (Gemini CLI 0.72 ignores project-level .gemini/policies/; only user or admin policies work.)
+#   PowerShell:  New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\policies"
+#
+# Applies to every project you open with Gemini, but the commands are specific to this repo's tooling.
+# Higher priority wins: deny rules (900) beat allow rules (100). Anything not matched keeps Gemini's default
+# (shell commands and file writes ask you).
+#
+# Allow rules use commandRegex anchored with ^...$ and refuse ; & | < > ` $ characters, so a chained command
+# such as "python tools/aidlc/aidlc.py status X && del ..." does NOT match and still asks you.
+# The AIDLC BeforeTool guard hook (.gemini/settings.json) still runs on every command; this file only removes
+# the confirmation prompt.
+
+# ---------------------------------------------------------------- DENY (always win)
+
+# Human-only AIDLC commands: approvals, reroutes, unlocks.
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = ".*aidlc\\.py.*\\b(approve|reject|reroute|unblock|unlock|halt|unhalt)\\b.*"
+decision = "deny"
+priority = 900
+denyMessage = "Human-only AIDLC command. Ask the user to run it in their own terminal."
+
+# Git operations AGENTS.md forbids.
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^\\s*git\\s+(push|merge|rebase|reset|config)\\b.*"
+decision = "deny"
+priority = 900
+denyMessage = "Forbidden git operation in AIDLC (AGENTS.md rule 5)."
+
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^\\s*git\\s.*\\s(--amend|--no-verify|--force|-f)(\\s.*)?$"
+decision = "deny"
+priority = 900
+denyMessage = "Forbidden git flag in AIDLC (AGENTS.md rule 5)."
+
+# Outbound network from the shell (AGENTS.md rule 9).
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = ".*\\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b.*"
+decision = "deny"
+priority = 900
+denyMessage = "No outbound network calls from the shell during AIDLC runs."
+
+# ---------------------------------------------------------------- ALLOW (no prompt)
+
+# AIDLC engine: agent-side commands only, one command per call, no chaining or redirection.
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^(python|python3|py) tools[/\\\\]aidlc[/\\\\]aidlc\\.py (next|complete|check|log|status|trace|routes)( [^;&|<>`$]*)?$"
+decision = "allow"
+priority = 100
+
+# Read-only git.
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^git (status|diff|log|show|branch|rev-parse)( [^;&|<>`$]*)?$"
+decision = "allow"
+priority = 100
+
+# Per-task commits (AGENTS.md: one commit per task). Messages with $ or backticks will still ask you.
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^git (add|commit|checkout -b|switch -c)( [^;&|<>`$]*)?$"
+decision = "allow"
+priority = 100
+
+# SmartClient restore / build / test (used by TEST via test_command, or if you ask the AI to build).
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = "^(nuget restore|msbuild|MSBuild\\.exe|vstest\\.console(\\.exe)?)( [^;&|<>`$]*)?$"
+decision = "allow"
+priority = 100

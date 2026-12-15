@@ -82,12 +82,17 @@ class Base(unittest.TestCase):
         git(self.tmp, "add", "-A")
         git(self.tmp, "commit", "-q", "-m", "init")
         os.environ["AIDLC_ROOT"] = str(self.tmp)
+        self.home = self.tmp.parent / (self.tmp.name + "-home")   # fake ~ for usage readers: never read the
+        self.home.mkdir()                                          # tester's real AI transcripts
+        os.environ["AIDLC_USAGE_HOME"] = str(self.home)
         for var in aidlc.AGENT_ENV_VARS:  # the suite may itself run inside an agent's shell
             os.environ.pop(var, None)
 
     def tearDown(self):
         os.environ.pop("AIDLC_ROOT", None)
+        os.environ.pop("AIDLC_USAGE_HOME", None)
         shutil.rmtree(self.tmp, ignore_errors=True)
+        shutil.rmtree(self.home, ignore_errors=True)
 
     # --- helpers -----------------------------------------------------------
     def run_cli(self, *argv):
