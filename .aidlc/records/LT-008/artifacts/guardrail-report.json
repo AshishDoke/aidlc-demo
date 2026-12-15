@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-15T14:20:17Z",
+  "head": "7d19f87d90e4a7f63cb8852ca551b5a77070f00e",
+  "files_changed": 9,
+  "lines_changed": 277,
+  "violations": [],
+  "warnings": [
+    {
+      "rule": "scope",
+      "file": "app/src/LeaveTracker.Api/Data/DatabaseUpgrade.cs",
+      "detail": "file not in plan allowed_files"
+    },
+    {
+      "rule": "scope",
+      "file": "app/tests/LeaveTracker.Tests/DatabaseUpgradeTests.cs",
+      "detail": "file not in plan allowed_files"
+    },
+    {
+      "rule": "scope",
+      "file": "app/tests/LeaveTracker.Tests/LeaveTracker.Tests.csproj",
+      "detail": "file not in plan allowed_files"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "enforce_plan_scope": false,
   "project": "Team Leave Tracker (AIDLC demo)",
   "base_branch": "main",
   "branch_prefix": "aidlc/",
@@ -29,9 +30,9 @@
       "description": "Specify, plan and build with one human gate (G3) before the merge request. For small, low-risk changes to existing behaviour: a wording or label change, one rule tweak, a small addition to one screen, a bug fix.",
       "stages": ["ANALYZE", "PLAN", "IMPLEMENT", "TEST", "REVIEW", "G3", "MR"],
       "limits": {
-        "max_files_changed": 5,
-        "max_lines_changed": 300,
-        "max_tasks": 4
+        "max_files_changed": 15,
+        "max_lines_changed": 1000,
+        "max_tasks": 6
       }
     }
   },

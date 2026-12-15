@@ -19,4 +19,6 @@ public class Employee
     public int? ManagerId { get; set; }
 
     public Employee? Manager { get; set; }
+
+    public int LeaveBalance { get; set; }
 }

@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "engine": "1.2.0",
+  "req_id": "LT-008",
+  "title": "Employees can cancel pending leave requests",
+  "source": {
+    "type": "file",
+    "path": "requirements/LT-008.md",
+    "title": "Employees can cancel pending leave requests",
+    "depends_on": [
+      "LT-003",
+      "LT-005"
+    ],
+    "profile": "quick",
+    "sha256": "sha256:318a299a9cee308c41ce1b6baf71db6b10a69ea2cc8779b914bd2cc8ac1baa2c"
+  },
+  "depends_on": [
+    "LT-003",
+    "LT-005"
+  ],
+  "branch": "aidlc/LT-008",
+  "base_branch": "main",
+  "base_sha": "20ce437b03e6ef4b5e65258c51683b2c262c02f5",
+  "profile": "quick",
+  "stages": [
+    "ANALYZE",
+    "PLAN",
+    "IMPLEMENT",
+    "TEST",
+    "REVIEW",
+    "G3",
+    "MR",
+    "DONE"
+  ],
+  "stage": "DONE",
+  "status": "DONE",
+  "created_at": "2026-12-15T11:50:11Z",
+  "attempts": {},
+  "artifacts": {
+    "INTAKE": {
+      "path": "requirement.md",
+      "sha256": "sha256:43303e38988a719fd085e81122590f065af8631e968f83199673a2b3d2e51bb9"
+    },
+    "ANALYZE": {
+      "path": "spec.md",
+      "sha256": "sha256:ccb0538deda6badda73c9fdacab0ef588eda0e6e8f158a87db2cbcf662e57d6e"
+    },
+    "PLAN": {
+      "path": "plan.md",
+      "sha256": "sha256:308672a2e32e1c3f26853e5d92b210834e36f7c69c2778c603fd3838163fd2a5"
+    },
+    "IMPLEMENT": {
+      "path": "implementation-notes.md",
+      "sha256": "sha256:3996b0741242988c5343ddfbc150dbfdca9717c054150490a42965555af7045c",
+      "head": "7d19f87d90e4a7f63cb8852ca551b5a77070f00e"
+    },
+    "TEST": {
+      "path": "test-report.md",
+      "sha256": "sha256:7380d1c2d8392d0a3c8cf618626c7087afef2544079633d24b6fd7bc22ed603d",
+      "head": "7d19f87d90e4a7f63cb8852ca551b5a77070f00e"
+    },
+    "REVIEW": {
+      "path": "review.md",
+      "sha256": "sha256:53d40ae8ee074b01565e3d5640e2d3da76ba370aa037709b86d1479cde84ec49",
+      "head": "7d19f87d90e4a7f63cb8852ca551b5a77070f00e"
+    },
+    "MR": {
+      "path": "mr.md",
+      "sha256": "sha256:6ae8822a87e19bd117f23a3a223dd0b4f015f1b21ef8a7634e99d5e0418cce93"
+    }
+  },
+  "updated_at": "2026-12-15T14:24:35Z",
+  "revisions": 1,
+  "last_test": {
+    "command": "dotnet test app/LeaveTracker.sln",
+    "exit_code": 0,
+    "at": "2026-12-15T14:18:45Z",
+    "log_sha256": "sha256:e21409dfc899e129c98dd65a4915e8746bae6049851470f7bcfd99a6780679c2"
+  },
+  "completed_at": "2026-12-15T14:24:35Z"
+}
