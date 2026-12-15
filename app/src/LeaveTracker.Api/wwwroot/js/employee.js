@@ -88,6 +88,29 @@ function renderRows(requests) {
     statusCell.append(badge);
 
     cell(commentText(r.decisionComment));
+
+    const cancelCell = document.createElement('td');
+    if (r.status === 'Pending') {
+        const cancelButton = document.createElement('button');
+        cancelButton.textContent = 'Cancel';
+        cancelButton.className = 'link-button';
+        cancelButton.addEventListener('click', async () => {
+            if (!confirm('Are you sure you want to cancel this leave request?')) {
+                return;
+            }
+            try {
+                await api(`/api/my/requests/${r.id}`, { method: 'DELETE', employeeId: current.id });
+                badge.textContent = statusWord('Cancelled');
+                badge.className = 'status status-Cancelled';
+                cancelButton.remove();
+            } catch (error) {
+                alert(`The request could not be cancelled. ${error instanceof ApiError ? error.message : NETWORK_MESSAGE}`);
+            }
+        });
+        cancelCell.append(cancelButton);
+    }
+    row.append(cancelCell);
+
     mineRows.append(row);
   }
 }
