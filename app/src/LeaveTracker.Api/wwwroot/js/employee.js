@@ -90,7 +90,7 @@ function renderRows(requests) {
     cell(commentText(r.decisionComment));
 
     const cancelCell = document.createElement('td');
-    if (r.status === 'Pending') {
+    if (r.status === 'pending') {
         const cancelButton = document.createElement('button');
         cancelButton.textContent = 'Cancel';
         cancelButton.className = 'link-button';

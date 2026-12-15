@@ -6,6 +6,7 @@ export const STATUS_WORDS = Object.freeze({
   pending: 'Pending',
   approved: 'Approved',
   rejected: 'Rejected',
+  cancelled: 'Cancelled',
 });
 
 export const TYPE_WORDS = Object.freeze({
