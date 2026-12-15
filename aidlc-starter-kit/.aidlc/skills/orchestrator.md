@@ -32,6 +32,14 @@ GitHub Copilot, `gemini-cli` if you are Gemini CLI. Add `--model "<your model na
 6. Before the next `complete` call, you may record a short decision note:
    `python tools/aidlc/aidlc.py log <ID> --note "<why you chose X>" --client <you>`.
    Use this for non-obvious decisions only. Notes are written to the audit trail.
+7. If an earlier stage of THIS run turns out wrong or incomplete (for example IMPLEMENT needs a file that
+   the plan's `allowed_files` does not list, or the spec missed a case), do NOT start a new requirement and
+   do NOT try to edit the earlier artifact directly. Reopen that stage:
+   `python tools/aidlc/aidlc.py revise <ID> --stage <EARLIER_STAGE> --reason "<what is missing and why>" --client <you>`
+   Commit finished task work first (the tree must be clean). Then go back to step 1: `next` shows the
+   reopened stage with your reason in `feedback.md`; fix the artifact, complete it, and every later stage
+   runs again (tagged task commits already made still count). If `gates_reopened` is not empty, tell the
+   user a human must approve that gate again. If `revise` returns BLOCKED, stop and tell the user.
 
 ## Routes
 A human chooses the route: `profile:` in the requirement's front matter (committed on `main`), or the

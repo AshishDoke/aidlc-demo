@@ -14,7 +14,7 @@ creative work in between. The engine never calls an LLM.
 
 Zero third-party dependencies. Python 3.9+. Works on Windows, macOS, Linux.
 
-AI-facing commands (print JSON):   next, complete, check, log, trace, routes, status --json
+AI-facing commands (print JSON):   next, complete, revise, check, log, trace, routes, status --json
 Human-only commands (need a TTY):  approve, reject, reroute, unblock, unlock, halt, unhalt
 Hook / CI commands:                guard, hook-log, verify
 """
@@ -803,7 +803,8 @@ def cmd_next(args) -> int:
         out["route_notes"] = notes
     out["allowed_paths"] = allowed
     if st["status"] == "REWORK" and fb.exists():
-        out["message"] = "REWORK: address the human feedback in feedback.md before completing."
+        out["message"] = ("REWORK: address the latest entry in feedback.md (a human rejection or a revision "
+                          "you requested) before completing.")
     return emit(out)
 
 
@@ -1013,6 +1014,81 @@ def cmd_complete(args) -> int:
 
 
 # ----------------------------------------------------------------------------
+# Command: revise (AI) - go back to an earlier stage of the SAME run
+# ----------------------------------------------------------------------------
+def cmd_revise(args) -> int:
+    """Reopen an earlier stage of the current run, e.g. IMPLEMENT finds the plan missed a file.
+
+    Safe by construction: it only moves backwards, every later stage runs (and is checked) again,
+    any human gate at or after the reopened stage must be approved again, and the reason goes to
+    feedback.md and the audit log. A per-run budget stops endless loops; when it runs out the run is
+    BLOCKED and a human decides (unblock resets the budget)."""
+    req, target = args.req, args.stage.upper()
+    reason = (args.reason or "").strip()
+    if halted():
+        return emit({"ok": False, "status": "HALTED", "message": "AIDLC is halted by a human."}, 3)
+    if not reason:
+        raise AidlcError("--reason is required: say what is wrong or missing in the earlier stage.")
+    st = load_state(req)
+    acquire_lock(req, owner_id(args))
+    if st["stage"] == "DONE":
+        raise AidlcError(f"{req} is DONE and sealed. Write a new requirement for further changes.")
+    if st["status"] not in OPEN_STATUSES:
+        raise AidlcError(f"Run status is {st['status']} at {st['stage']}; a human must act first. "
+                         f"Run 'aidlc.py next {req}' for instructions.")
+    stages = run_stages(st)
+    revisable = [s for s in stages[:stages.index(st["stage"])] if s in OUTPUTS]
+    if target not in revisable:
+        raise AidlcError(f"{target} cannot be revised from {st['stage']} on route '{run_profile(st)}'. "
+                         f"Earlier stages you can reopen: {', '.join(revisable) or 'none'}.")
+    if not tree_is_clean():
+        raise AidlcError("Working tree has uncommitted changes. Commit finished task work "
+                         "(or discard unfinished edits) before reopening an earlier stage.")
+
+    actor = ai_actor(args)
+    used = st.get("revisions", 0)
+    maxn = config().get("budgets", {}).get("max_revisions_per_run", 3)
+    if used >= maxn:
+        st["status"] = "BLOCKED"
+        save_state(st)
+        audit(req, actor, "stage.revise_refused", from_stage=st["stage"], to_stage=target, reason=reason)
+        audit(req, "engine", "run.blocked", stage=st["stage"],
+              reason=f"revision budget used ({used} of {maxn})")
+        return emit({"ok": False, "req": req, "stage": st["stage"], "status": "BLOCKED",
+                     "message": f"BLOCKED: this run already reopened earlier stages {used} times (limit {maxn}). "
+                                f"Stop and tell the user. A human decides: unblock it, reroute it, "
+                                f"or split the requirement."}, 1)
+
+    from_stage = st["stage"]
+    reopened = stages[stages.index(target):]
+    approvals = load_approvals(req)
+    gates = [g for g in reopened if g in GATES and g in approvals]
+    for g in gates:
+        approvals.pop(g)
+    save_approvals(req, approvals)
+    for s in reopened:
+        st["artifacts"].pop(s, None)
+        st["attempts"].pop(s, None)
+    if STAGES.index(target) <= STAGES.index("TEST"):
+        st.pop("last_test", None)  # the tests must run again on the revised work
+    st["stage"], st["status"], st["revisions"] = target, "REWORK", used + 1
+    with open(artifact(req, "feedback.md"), "a", encoding="utf-8") as fh:
+        fh.write(f"\n## {target} reopened from {from_stage} by {actor} at {now()} "
+                 f"(revision {used + 1} of {maxn})\n\n{reason}\n")
+    save_state(st)
+    audit(req, actor, "stage.revise", from_stage=from_stage, to_stage=target, reason=reason,
+          gates_reopened=gates, revision=used + 1)
+    msg = (f"{req} is back at {target} (REWORK). Run 'next', update {OUTPUTS[target]} for the reason you gave, "
+           f"and complete it. Every later stage runs again; work already committed (e.g. tagged task "
+           f"commits) still counts.")
+    if gates:
+        msg += f" A human must approve {', '.join(gates)} again when the run reaches it."
+    return emit({"ok": True, "req": req, "stage": target, "status": "REWORK", "from_stage": from_stage,
+                 "revision": used + 1, "max_revisions": maxn, "gates_reopened": gates, "message": msg,
+                 "then": f"python tools/aidlc/aidlc.py next {req} --client <you>"})
+
+
+# ----------------------------------------------------------------------------
 # Human-only commands
 # ----------------------------------------------------------------------------
 def require_human(cmd: str) -> None:
@@ -1100,6 +1176,7 @@ def cmd_unblock(args) -> int:
     if st["status"] != "BLOCKED":
         raise AidlcError("Run is not BLOCKED.")
     st["status"], st["attempts"] = "REWORK", {}
+    st.pop("revisions", None)  # a human looked: the AI may reopen earlier stages again
     save_state(st)
     audit(args.req, f"human:{git_user()}", "run.unblocked", stage=st["stage"], comment=args.comment or "")
     print(f"Unblocked {args.req} at {st['stage']}.")
@@ -1518,6 +1595,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("req")
     s.add_argument("--stage", required=True)
     s.set_defaults(fn=cmd_complete)
+    s = ai(sub.add_parser("revise", help="[AI] reopen an earlier stage of this run (e.g. fix the plan)"))
+    s.add_argument("req")
+    s.add_argument("--stage", required=True, help="the earlier stage to reopen, e.g. PLAN")
+    s.add_argument("--reason", required=True, help="what is wrong or missing, and why")
+    s.set_defaults(fn=cmd_revise)
     s = sub.add_parser("check", help="[AI/human] read-only guardrail scan of the branch")
     s.add_argument("req")
     s.set_defaults(fn=cmd_check)
@@ -1580,7 +1662,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return args.fn(args)
     except AidlcError as exc:
-        if args.cmd in ("next", "complete", "check", "log", "routes", "trace") or getattr(args, "json", False):
+        if args.cmd in ("next", "complete", "revise", "check", "log", "routes", "trace") or getattr(args, "json", False):
             return emit({"ok": False, "error": str(exc)}, 1)
         print(f"aidlc: {exc}", file=sys.stderr)
         return 1

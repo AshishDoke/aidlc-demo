@@ -615,5 +615,94 @@ class Gemini(Base):
         self.assertEqual(aidlc.verify_chain(self.tmp / ".aidlc" / "runs" / REQ / "audit.jsonl"), [])
 
 
+class Revise(Base):
+    """An AI can reopen an earlier stage of the SAME run (e.g. the plan missed a file)."""
+
+    def revise(self, stage, reason="plan missed docs/notes.txt"):
+        return self.run_cli("revise", REQ, "--stage", stage, "--reason", reason, "--client", "test")
+
+    def test_implement_reopens_plan_then_run_seals_and_verifies(self):
+        self.to_implement()
+        self.implement()
+        code, out = self.revise("PLAN")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["gates_reopened"], [])
+        st = aidlc.load_state(REQ)
+        self.assertEqual((st["stage"], st["status"], st["revisions"]), ("PLAN", "REWORK", 1))
+        self.assertIn("G1", aidlc.load_approvals(REQ))  # gates before the reopened stage stay approved
+        self.assertIn("plan missed docs/notes.txt", self.art("feedback.md").read_text(encoding="utf-8"))
+
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual((out["stage"], out["status"]), ("PLAN", "REWORK"))
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(self.art("plan.md"))}}
+        self.assertIsNone(aidlc.guard_decision(payload))  # plan.md is writable again
+        plan2 = PLAN.replace('"allowed_files": ["src/**"]', '"allowed_files": ["src/**", "docs/**"]').replace(
+            '"covers": ["AC1", "AC2"]}]', '"covers": ["AC1", "AC2"]}, {"id": "T2", "title": "notes", "covers": ["AC1"]}]')
+        self.write_art("plan.md", plan2)
+        code, out = self.complete("PLAN")
+        self.assertEqual(code, 0, out)
+
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertEqual(out["tasks_done"], ["T1"])  # the T1 commit still counts
+        self.assertEqual(out["tasks_remaining"], ["T2"])
+        (self.tmp / "docs").mkdir()
+        (self.tmp / "docs" / "notes.txt").write_text("notes\n")
+        git(self.tmp, "add", "docs/notes.txt")
+        git(self.tmp, "commit", "-q", "-m", f"[{REQ}][T2] notes")
+        self.write_art("implementation-notes.md", "## Summary\nok\n## Tasks\n- T1 done\n- T2 done\n")
+        code, out = self.complete("IMPLEMENT")
+        self.assertEqual(code, 0, out)
+
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("test-report.md", "## Summary\n## Acceptance criteria evidence\nAC1 ok AC2 ok\n## Test results\npass\n")
+        self.assertEqual(self.complete("TEST")[0], 0)
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("review.md", "## Summary\n## Acceptance criteria verification\n## Code quality\n## Security\n"
+                                    "## Guardrail report\n## Recommendation\n")
+        self.complete("REVIEW")
+        self.approve("G3")
+        self.run_cli("next", REQ, "--client", "test")
+        self.write_art("mr.md", "## Summary\n## Changes\n## Acceptance criteria\n## Testing\n## AI disclosure\n")
+        code, out = self.complete("MR")
+        self.assertEqual(out["status"], "DONE", out)
+        self.assertEqual(aidlc.verify_record(REQ, "main"), [])
+
+    def test_only_earlier_stages_with_reason_and_clean_tree(self):
+        self.to_implement()
+        for stage in ("TEST", "IMPLEMENT", "G2", "INTAKE"):
+            code, out = self.revise(stage)
+            self.assertEqual(code, 1, (stage, out))
+            self.assertFalse(out["ok"])
+        code, out = self.revise("PLAN", "   ")
+        self.assertEqual(code, 1, out)
+        (self.tmp / "src").mkdir(exist_ok=True)
+        (self.tmp / "src" / "wip.txt").write_text("x")
+        code, out = self.revise("PLAN")
+        self.assertIn("uncommitted", out["error"])
+        self.assertEqual(aidlc.load_state(REQ)["stage"], "IMPLEMENT")
+
+    def test_reopening_behind_a_gate_needs_human_approval_again(self):
+        self.to_implement()
+        code, out = self.revise("ANALYZE")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["gates_reopened"], ["G1", "G2"])
+        self.assertEqual(aidlc.load_approvals(REQ), {})
+        self.run_cli("next", REQ, "--client", "test")
+        code, out = self.complete("ANALYZE")
+        self.assertEqual(out["status"], "AWAITING_APPROVAL")
+
+    def test_budget_blocks_the_run(self):
+        self.to_implement()
+        for _ in range(3):
+            self.assertEqual(self.revise("PLAN")[0], 0)
+            self.run_cli("next", REQ, "--client", "test")
+            self.assertEqual(self.complete("PLAN")[0], 0)
+            self.run_cli("next", REQ, "--client", "test")
+        code, out = self.revise("PLAN")
+        self.assertEqual((code, out["status"]), (1, "BLOCKED"))
+        self.assertEqual(aidlc.load_state(REQ)["status"], "BLOCKED")
+        self.assertEqual(aidlc.verify_chain(aidlc.run_dir(REQ) / "audit.jsonl"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
