@@ -73,6 +73,7 @@ public class CancelRequestTests
 
         // Assert
         var updatedEmployee = await db.Employees.FindAsync(employee.Id);
+        Assert.NotNull(updatedEmployee);
         Assert.Equal(10, updatedEmployee.LeaveBalance);
     }
 
@@ -102,7 +103,7 @@ public class CancelRequestTests
         // Act & Assert
         var ex = await Assert.ThrowsAsync<RuleViolationException>(
             () => service.CancelAsync(request.Id, employee.Id));
-        Assert.Equal("firstDay", ex.Violations.Keys.First());
+        Assert.Equal("firstDay", ex.Errors.Keys.First());
     }
 
     [Fact]
@@ -131,7 +132,7 @@ public class CancelRequestTests
         // Act & Assert
         var ex = await Assert.ThrowsAsync<RuleViolationException>(
             () => service.CancelAsync(request.Id, employee.Id));
-        Assert.Equal("status", ex.Violations.Keys.First());
+        Assert.Equal("status", ex.Errors.Keys.First());
     }
 
     [Fact]
@@ -161,6 +162,6 @@ public class CancelRequestTests
         // Act & Assert
         var ex = await Assert.ThrowsAsync<RuleViolationException>(
             () => service.CancelAsync(request.Id, employee2.Id));
-        Assert.Equal("requestId", ex.Violations.Keys.First());
+        Assert.Equal("requestId", ex.Errors.Keys.First());
     }
 }

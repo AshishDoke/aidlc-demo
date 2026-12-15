@@ -335,7 +335,9 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
 
         request.Status = LeaveStatus.Cancelled;
         // This is a simplification. In a real system, we'd need to consider the leave year and other factors.
-        request.Employee.LeaveBalance += request.WorkingDays;
+        if (request.Employee != null) {
+            request.Employee.LeaveBalance += request.WorkingDays;
+        }
         await db.SaveChangesAsync(ct);
         return request;
     }
