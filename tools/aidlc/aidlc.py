@@ -14,7 +14,7 @@ creative work in between. The engine never calls an LLM.
 
 Zero third-party dependencies. Python 3.9+. Works on Windows, macOS, Linux.
 
-AI-facing commands (print JSON):   next, complete, check, log, trace, routes, status --json
+AI-facing commands (print JSON):   next, complete, revise, check, log, trace, routes, status --json
 Human-only commands (need a TTY):  approve, reject, reroute, unblock, unlock, halt, unhalt
 Hook / CI commands:                guard, hook-log, verify
 """
@@ -181,6 +181,20 @@ def policy() -> dict:
 # ----------------------------------------------------------------------------
 # Routes (profiles): which stages and gates a run goes through
 # ----------------------------------------------------------------------------
+def plan_scope_enforced() -> bool:
+    """config 'enforce_plan_scope' (default true). When false the plan's allowed_files is advisory: in IMPLEMENT
+    and TEST the AI may edit any non-protected repo file, and files outside the plan are reported as warnings
+    (REVIEW, check, G3 summary, verify) instead of failing checks. Protected paths, secrets, test integrity
+    and size limits still apply."""
+    return config().get("enforce_plan_scope", True) is not False
+
+
+def scan_base(st: dict) -> str:
+    """Base for diff-based checks: where the run branch last met its base branch. Engine or config updates
+    merged in from the base branch (e.g. main) then do not count as the run's own changes."""
+    return git("merge-base", st["base_branch"], "HEAD", check=False) or st["base_sha"]
+
+
 def profiles() -> dict:
     return config().get("profiles") or {"full": {"stages": STAGES[:-1]}}
 
@@ -582,7 +596,8 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
     pol, cfg = policy(), config()
     record_glob = [f".aidlc/records/{req}/**"]
     files = changed_files(base, head)
-    violations = []
+    violations, warnings = [], []
+    enforce_scope = plan_scope_enforced()
 
     if require_clean and not tree_is_clean():
         violations.append({"rule": "clean-tree", "detail": "uncommitted changes present; commit or discard them"})
@@ -593,7 +608,8 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
             violations.append({"rule": "protected-path", "file": f,
                                "detail": "governance/protected file changed by AI run"})
         elif not path_match(f, allowed):
-            violations.append({"rule": "scope", "file": f, "detail": "file not in plan allowed_files"})
+            (violations if enforce_scope else warnings).append(
+                {"rule": "scope", "file": f, "detail": "file not in plan allowed_files"})
     limits = cfg.get("limits", {}) if limits is None else limits
     hint = (f" (limit of route '{route}'; if the change really needs to be bigger, a human can move the run "
             f"to a larger route: python tools/aidlc/aidlc.py reroute {req} <route> --reason \"...\")") if route else ""
@@ -620,7 +636,7 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
     for f in deleted_files(base, head):
         if path_match(f, pol.get("test_file_globs", [])):
             violations.append({"rule": "test-integrity", "file": f, "detail": "test file deleted"})
-    return {"files_changed": len(scoped), "lines_changed": loc, "violations": violations}
+    return {"files_changed": len(scoped), "lines_changed": loc, "violations": violations, "warnings": warnings}
 
 
 # ----------------------------------------------------------------------------
@@ -796,6 +812,10 @@ def cmd_next(args) -> int:
         out.update({"tasks_done": done, "tasks_remaining": remaining,
                     "commit_format": f"[{req}][T<n>] <summary>",
                     "test_command": plan.get("test_command") or config().get("test_command")})
+        if not plan_scope_enforced():
+            out["scope_note"] = ("Plan scope is advisory here (enforce_plan_scope=false): you may also edit other "
+                                 "non-protected files this work needs. Keep them few, and list each one with the "
+                                 "reason in implementation-notes.md. They are shown to the human at G3.")
     if stage == "REVIEW":
         out["self_check"] = f"python tools/aidlc/aidlc.py check {req}"
     notes = route_notes(st, stage)
@@ -803,7 +823,8 @@ def cmd_next(args) -> int:
         out["route_notes"] = notes
     out["allowed_paths"] = allowed
     if st["status"] == "REWORK" and fb.exists():
-        out["message"] = "REWORK: address the human feedback in feedback.md before completing."
+        out["message"] = ("REWORK: address the latest entry in feedback.md (a human rejection or a revision "
+                          "you requested) before completing.")
     return emit(out)
 
 
@@ -883,12 +904,12 @@ def checks_for(st: dict, stage: str) -> list[str]:
         for t in plan.get("tasks", []):
             if t["id"] not in notes:
                 errors.append(f"implementation-notes.md: no entry for {t['id']}")
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
 
     elif stage == "TEST":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         cmd = plan.get("test_command") or cfg.get("test_command")
         log_path = artifact(req, "test-output.log")
@@ -911,7 +932,7 @@ def checks_for(st: dict, stage: str) -> list[str]:
 
     elif stage == "REVIEW":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         write_json_atomic(artifact(req, "guardrail-report.json"), {"at": now(), "head": head_sha(), **scan})
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         if not st.get("last_test") or st["last_test"].get("exit_code") != 0:
@@ -1013,6 +1034,81 @@ def cmd_complete(args) -> int:
 
 
 # ----------------------------------------------------------------------------
+# Command: revise (AI) - go back to an earlier stage of the SAME run
+# ----------------------------------------------------------------------------
+def cmd_revise(args) -> int:
+    """Reopen an earlier stage of the current run, e.g. IMPLEMENT finds the plan missed a file.
+
+    Safe by construction: it only moves backwards, every later stage runs (and is checked) again,
+    any human gate at or after the reopened stage must be approved again, and the reason goes to
+    feedback.md and the audit log. A per-run budget stops endless loops; when it runs out the run is
+    BLOCKED and a human decides (unblock resets the budget)."""
+    req, target = args.req, args.stage.upper()
+    reason = (args.reason or "").strip()
+    if halted():
+        return emit({"ok": False, "status": "HALTED", "message": "AIDLC is halted by a human."}, 3)
+    if not reason:
+        raise AidlcError("--reason is required: say what is wrong or missing in the earlier stage.")
+    st = load_state(req)
+    acquire_lock(req, owner_id(args))
+    if st["stage"] == "DONE":
+        raise AidlcError(f"{req} is DONE and sealed. Write a new requirement for further changes.")
+    if st["status"] not in OPEN_STATUSES:
+        raise AidlcError(f"Run status is {st['status']} at {st['stage']}; a human must act first. "
+                         f"Run 'aidlc.py next {req}' for instructions.")
+    stages = run_stages(st)
+    revisable = [s for s in stages[:stages.index(st["stage"])] if s in OUTPUTS]
+    if target not in revisable:
+        raise AidlcError(f"{target} cannot be revised from {st['stage']} on route '{run_profile(st)}'. "
+                         f"Earlier stages you can reopen: {', '.join(revisable) or 'none'}.")
+    if not tree_is_clean():
+        raise AidlcError("Working tree has uncommitted changes. Commit finished task work "
+                         "(or discard unfinished edits) before reopening an earlier stage.")
+
+    actor = ai_actor(args)
+    used = st.get("revisions", 0)
+    maxn = config().get("budgets", {}).get("max_revisions_per_run", 3)
+    if used >= maxn:
+        st["status"] = "BLOCKED"
+        save_state(st)
+        audit(req, actor, "stage.revise_refused", from_stage=st["stage"], to_stage=target, reason=reason)
+        audit(req, "engine", "run.blocked", stage=st["stage"],
+              reason=f"revision budget used ({used} of {maxn})")
+        return emit({"ok": False, "req": req, "stage": st["stage"], "status": "BLOCKED",
+                     "message": f"BLOCKED: this run already reopened earlier stages {used} times (limit {maxn}). "
+                                f"Stop and tell the user. A human decides: unblock it, reroute it, "
+                                f"or split the requirement."}, 1)
+
+    from_stage = st["stage"]
+    reopened = stages[stages.index(target):]
+    approvals = load_approvals(req)
+    gates = [g for g in reopened if g in GATES and g in approvals]
+    for g in gates:
+        approvals.pop(g)
+    save_approvals(req, approvals)
+    for s in reopened:
+        st["artifacts"].pop(s, None)
+        st["attempts"].pop(s, None)
+    if STAGES.index(target) <= STAGES.index("TEST"):
+        st.pop("last_test", None)  # the tests must run again on the revised work
+    st["stage"], st["status"], st["revisions"] = target, "REWORK", used + 1
+    with open(artifact(req, "feedback.md"), "a", encoding="utf-8") as fh:
+        fh.write(f"\n## {target} reopened from {from_stage} by {actor} at {now()} "
+                 f"(revision {used + 1} of {maxn})\n\n{reason}\n")
+    save_state(st)
+    audit(req, actor, "stage.revise", from_stage=from_stage, to_stage=target, reason=reason,
+          gates_reopened=gates, revision=used + 1)
+    msg = (f"{req} is back at {target} (REWORK). Run 'next', update {OUTPUTS[target]} for the reason you gave, "
+           f"and complete it. Every later stage runs again; work already committed (e.g. tagged task "
+           f"commits) still counts.")
+    if gates:
+        msg += f" A human must approve {', '.join(gates)} again when the run reaches it."
+    return emit({"ok": True, "req": req, "stage": target, "status": "REWORK", "from_stage": from_stage,
+                 "revision": used + 1, "max_revisions": maxn, "gates_reopened": gates, "message": msg,
+                 "then": f"python tools/aidlc/aidlc.py next {req} --client <you>"})
+
+
+# ----------------------------------------------------------------------------
 # Human-only commands
 # ----------------------------------------------------------------------------
 def require_human(cmd: str) -> None:
@@ -1031,10 +1127,12 @@ def show_gate_summary(st: dict, gate: str) -> None:
     print(f"SHA-256  : {sha_file(path)}")
     if gate == "G3":
         print(f"Branch   : {st['branch']} @ {head_sha()[:12]}")
-        print(git("diff", "--stat", st["base_sha"], "HEAD"))
+        print(git("diff", "--stat", scan_base(st), "HEAD"))
         rep = read_json(artifact(req, "guardrail-report.json"), {})
         print(f"Guardrails: {len(rep.get('violations', []))} violations, "
               f"{rep.get('files_changed')} files, {rep.get('lines_changed')} lines")
+        for w in rep.get("warnings", []):
+            print(f"  warning {w['rule']}: {w.get('file', '')} {w['detail']}".rstrip())
     print("-" * 70)
     lines = path.read_text(encoding="utf-8").splitlines()
     print("\n".join(lines[:60]) + ("\n... (open the file for the rest)" if len(lines) > 60 else ""))
@@ -1100,6 +1198,7 @@ def cmd_unblock(args) -> int:
     if st["status"] != "BLOCKED":
         raise AidlcError("Run is not BLOCKED.")
     st["status"], st["attempts"] = "REWORK", {}
+    st.pop("revisions", None)  # a human looked: the AI may reopen earlier stages again
     save_state(st)
     audit(args.req, f"human:{git_user()}", "run.unblocked", stage=st["stage"], comment=args.comment or "")
     print(f"Unblocked {args.req} at {st['stage']}.")
@@ -1201,7 +1300,7 @@ def cmd_unhalt(args) -> int:
 def cmd_check(args) -> int:
     st = load_state(args.req)
     plan = load_plan(args.req)
-    scan = guardrail_scan(args.req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+    scan = guardrail_scan(args.req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
     return emit({"ok": not scan["violations"], "req": args.req, **scan}, 0 if not scan["violations"] else 1)
 
 
@@ -1341,6 +1440,8 @@ def guard_decision(payload: dict) -> Optional[str]:
             return (f"Run {active} is {st['status']} at {st['stage']}. No edits until a human acts "
                     f"(run 'aidlc.py next {active}' for instructions).")
         if st["stage"] in ("IMPLEMENT", "TEST"):
+            if not plan_scope_enforced():
+                return None  # enforce_plan_scope=false: any non-protected file; reported as a warning at REVIEW/G3
             allowed = load_plan(active).get("allowed_files", [])
             if not path_match(target, allowed):
                 return f"{target} is not in the approved plan's allowed_files for {active}."
@@ -1484,7 +1585,7 @@ def cmd_verify(args) -> int:
         errors, scope = [f"audit: {e}" for e in verify_chain(run_dir(req) / "audit.jsonl")], "live run"
         st = load_state(req)
         if st["stage"] in ("TEST", "REVIEW", "G3", "MR"):
-            scan = guardrail_scan(req, st["base_sha"], load_plan(req).get("allowed_files", []), require_clean=False,
+            scan = guardrail_scan(req, scan_base(st), load_plan(req).get("allowed_files", []), require_clean=False,
                                   **scan_opts(st))
             errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
     else:
@@ -1518,6 +1619,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("req")
     s.add_argument("--stage", required=True)
     s.set_defaults(fn=cmd_complete)
+    s = ai(sub.add_parser("revise", help="[AI] reopen an earlier stage of this run (e.g. fix the plan)"))
+    s.add_argument("req")
+    s.add_argument("--stage", required=True, help="the earlier stage to reopen, e.g. PLAN")
+    s.add_argument("--reason", required=True, help="what is wrong or missing, and why")
+    s.set_defaults(fn=cmd_revise)
     s = sub.add_parser("check", help="[AI/human] read-only guardrail scan of the branch")
     s.add_argument("req")
     s.set_defaults(fn=cmd_check)
@@ -1580,7 +1686,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return args.fn(args)
     except AidlcError as exc:
-        if args.cmd in ("next", "complete", "check", "log", "routes", "trace") or getattr(args, "json", False):
+        if args.cmd in ("next", "complete", "revise", "check", "log", "routes", "trace") or getattr(args, "json", False):
             return emit({"ok": False, "error": str(exc)}, 1)
         print(f"aidlc: {exc}", file=sys.stderr)
         return 1
