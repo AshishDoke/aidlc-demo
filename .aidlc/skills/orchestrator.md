@@ -20,6 +20,8 @@ GitHub Copilot, `gemini-cli` if you are Gemini CLI. Add `--model "<your model na
    a. Read the stage skill file named in `skill` and follow it exactly.
    b. Read every file in `inputs`. Use the template in `template` for the output.
    c. Write ONLY to paths in `allowed_paths`. The first one is the stage output artifact.
+      If `next` returns a `scope_note` (IMPLEMENT/TEST), follow it: plan scope is then advisory and you may
+      also edit other non-protected files the work needs, listing each in implementation-notes.md.
    d. If `notices` is not empty, tell the user what they say before continuing.
    e. If `status` is `REWORK`, read `feedback.md` (in `inputs`) first and address every point.
    f. `profile` and `route` say which **route** this run is on, e.g. `quick` = ANALYZE → PLAN → IMPLEMENT →

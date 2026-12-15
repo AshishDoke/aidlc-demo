@@ -181,6 +181,20 @@ def policy() -> dict:
 # ----------------------------------------------------------------------------
 # Routes (profiles): which stages and gates a run goes through
 # ----------------------------------------------------------------------------
+def plan_scope_enforced() -> bool:
+    """config 'enforce_plan_scope' (default true). When false the plan's allowed_files is advisory: in IMPLEMENT
+    and TEST the AI may edit any non-protected repo file, and files outside the plan are reported as warnings
+    (REVIEW, check, G3 summary, verify) instead of failing checks. Protected paths, secrets, test integrity
+    and size limits still apply."""
+    return config().get("enforce_plan_scope", True) is not False
+
+
+def scan_base(st: dict) -> str:
+    """Base for diff-based checks: where the run branch last met its base branch. Engine or config updates
+    merged in from the base branch (e.g. main) then do not count as the run's own changes."""
+    return git("merge-base", st["base_branch"], "HEAD", check=False) or st["base_sha"]
+
+
 def profiles() -> dict:
     return config().get("profiles") or {"full": {"stages": STAGES[:-1]}}
 
@@ -582,7 +596,8 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
     pol, cfg = policy(), config()
     record_glob = [f".aidlc/records/{req}/**"]
     files = changed_files(base, head)
-    violations = []
+    violations, warnings = [], []
+    enforce_scope = plan_scope_enforced()
 
     if require_clean and not tree_is_clean():
         violations.append({"rule": "clean-tree", "detail": "uncommitted changes present; commit or discard them"})
@@ -593,7 +608,8 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
             violations.append({"rule": "protected-path", "file": f,
                                "detail": "governance/protected file changed by AI run"})
         elif not path_match(f, allowed):
-            violations.append({"rule": "scope", "file": f, "detail": "file not in plan allowed_files"})
+            (violations if enforce_scope else warnings).append(
+                {"rule": "scope", "file": f, "detail": "file not in plan allowed_files"})
     limits = cfg.get("limits", {}) if limits is None else limits
     hint = (f" (limit of route '{route}'; if the change really needs to be bigger, a human can move the run "
             f"to a larger route: python tools/aidlc/aidlc.py reroute {req} <route> --reason \"...\")") if route else ""
@@ -620,7 +636,7 @@ def guardrail_scan(req: str, base: str, allowed: list[str], head: str = "HEAD",
     for f in deleted_files(base, head):
         if path_match(f, pol.get("test_file_globs", [])):
             violations.append({"rule": "test-integrity", "file": f, "detail": "test file deleted"})
-    return {"files_changed": len(scoped), "lines_changed": loc, "violations": violations}
+    return {"files_changed": len(scoped), "lines_changed": loc, "violations": violations, "warnings": warnings}
 
 
 # ----------------------------------------------------------------------------
@@ -796,6 +812,10 @@ def cmd_next(args) -> int:
         out.update({"tasks_done": done, "tasks_remaining": remaining,
                     "commit_format": f"[{req}][T<n>] <summary>",
                     "test_command": plan.get("test_command") or config().get("test_command")})
+        if not plan_scope_enforced():
+            out["scope_note"] = ("Plan scope is advisory here (enforce_plan_scope=false): you may also edit other "
+                                 "non-protected files this work needs. Keep them few, and list each one with the "
+                                 "reason in implementation-notes.md. They are shown to the human at G3.")
     if stage == "REVIEW":
         out["self_check"] = f"python tools/aidlc/aidlc.py check {req}"
     notes = route_notes(st, stage)
@@ -884,12 +904,12 @@ def checks_for(st: dict, stage: str) -> list[str]:
         for t in plan.get("tasks", []):
             if t["id"] not in notes:
                 errors.append(f"implementation-notes.md: no entry for {t['id']}")
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
 
     elif stage == "TEST":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         cmd = plan.get("test_command") or cfg.get("test_command")
         log_path = artifact(req, "test-output.log")
@@ -912,7 +932,7 @@ def checks_for(st: dict, stage: str) -> list[str]:
 
     elif stage == "REVIEW":
         plan = load_plan(req)
-        scan = guardrail_scan(req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+        scan = guardrail_scan(req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
         write_json_atomic(artifact(req, "guardrail-report.json"), {"at": now(), "head": head_sha(), **scan})
         errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
         if not st.get("last_test") or st["last_test"].get("exit_code") != 0:
@@ -1107,10 +1127,12 @@ def show_gate_summary(st: dict, gate: str) -> None:
     print(f"SHA-256  : {sha_file(path)}")
     if gate == "G3":
         print(f"Branch   : {st['branch']} @ {head_sha()[:12]}")
-        print(git("diff", "--stat", st["base_sha"], "HEAD"))
+        print(git("diff", "--stat", scan_base(st), "HEAD"))
         rep = read_json(artifact(req, "guardrail-report.json"), {})
         print(f"Guardrails: {len(rep.get('violations', []))} violations, "
               f"{rep.get('files_changed')} files, {rep.get('lines_changed')} lines")
+        for w in rep.get("warnings", []):
+            print(f"  warning {w['rule']}: {w.get('file', '')} {w['detail']}".rstrip())
     print("-" * 70)
     lines = path.read_text(encoding="utf-8").splitlines()
     print("\n".join(lines[:60]) + ("\n... (open the file for the rest)" if len(lines) > 60 else ""))
@@ -1278,7 +1300,7 @@ def cmd_unhalt(args) -> int:
 def cmd_check(args) -> int:
     st = load_state(args.req)
     plan = load_plan(args.req)
-    scan = guardrail_scan(args.req, st["base_sha"], plan.get("allowed_files", []), **scan_opts(st))
+    scan = guardrail_scan(args.req, scan_base(st), plan.get("allowed_files", []), **scan_opts(st))
     return emit({"ok": not scan["violations"], "req": args.req, **scan}, 0 if not scan["violations"] else 1)
 
 
@@ -1418,6 +1440,8 @@ def guard_decision(payload: dict) -> Optional[str]:
             return (f"Run {active} is {st['status']} at {st['stage']}. No edits until a human acts "
                     f"(run 'aidlc.py next {active}' for instructions).")
         if st["stage"] in ("IMPLEMENT", "TEST"):
+            if not plan_scope_enforced():
+                return None  # enforce_plan_scope=false: any non-protected file; reported as a warning at REVIEW/G3
             allowed = load_plan(active).get("allowed_files", [])
             if not path_match(target, allowed):
                 return f"{target} is not in the approved plan's allowed_files for {active}."
@@ -1561,7 +1585,7 @@ def cmd_verify(args) -> int:
         errors, scope = [f"audit: {e}" for e in verify_chain(run_dir(req) / "audit.jsonl")], "live run"
         st = load_state(req)
         if st["stage"] in ("TEST", "REVIEW", "G3", "MR"):
-            scan = guardrail_scan(req, st["base_sha"], load_plan(req).get("allowed_files", []), require_clean=False,
+            scan = guardrail_scan(req, scan_base(st), load_plan(req).get("allowed_files", []), require_clean=False,
                                   **scan_opts(st))
             errors += [f"guardrail {v['rule']}: {v.get('file', '')} {v['detail']}".strip() for v in scan["violations"]]
     else:

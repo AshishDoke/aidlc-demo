@@ -72,6 +72,10 @@ class Base(unittest.TestCase):
             dst = self.tmp / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, dst)
+            if rel.endswith("config.json"):  # tests start from the engine defaults, whatever this repo sets
+                cfg = json.loads(dst.read_text(encoding="utf-8"))
+                cfg.pop("enforce_plan_scope", None)
+                dst.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         (self.tmp / ".aidlc/runs").mkdir(parents=True, exist_ok=True)
         (self.tmp / ".aidlc/runs/.gitkeep").write_text("")
         (self.tmp / "requirements").mkdir()
@@ -702,6 +706,57 @@ class Revise(Base):
         self.assertEqual((code, out["status"]), (1, "BLOCKED"))
         self.assertEqual(aidlc.load_state(REQ)["status"], "BLOCKED")
         self.assertEqual(aidlc.verify_chain(aidlc.run_dir(REQ) / "audit.jsonl"), [])
+
+
+class PlanScope(Base):
+    """enforce_plan_scope=false makes the plan's allowed_files advisory: warnings, not blocks."""
+
+    def advisory(self):
+        cfg_path = self.tmp / ".aidlc" / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["enforce_plan_scope"] = False
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        git(self.tmp, "commit", "-qam", "advisory plan scope")
+
+    def write_payload(self, *parts):
+        return {"tool_name": "Write", "tool_input": {"file_path": str(self.tmp.joinpath(*parts))}}
+
+    def test_scope_is_enforced_by_default(self):
+        self.to_implement()
+        self.assertIn("allowed_files", aidlc.guard_decision(self.write_payload("other", "x.txt")))
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertNotIn("scope_note", out)
+
+    def test_advisory_scope_allows_other_files_and_reports_them(self):
+        self.advisory()
+        self.to_implement()
+        self.assertIsNone(aidlc.guard_decision(self.write_payload("other", "x.txt")))
+        self.assertIn("protected", aidlc.guard_decision(self.write_payload("tools", "aidlc", "aidlc.py")))
+        code, out = self.run_cli("next", REQ, "--client", "test")
+        self.assertIn("scope_note", out)
+        self.implement()
+        (self.tmp / "other").mkdir()
+        (self.tmp / "other" / "x.txt").write_text("x\n")
+        git(self.tmp, "add", "other/x.txt")
+        git(self.tmp, "commit", "-q", "-m", f"[{REQ}][T1] extra file")
+        code, out = self.complete("IMPLEMENT")
+        self.assertEqual(code, 0, out)
+        scan = aidlc.guardrail_scan(REQ, aidlc.scan_base(aidlc.load_state(REQ)), ["src/**"])
+        self.assertEqual(scan["violations"], [])
+        self.assertEqual([w["file"] for w in scan["warnings"]], ["other/x.txt"])
+
+    def test_engine_update_merged_from_base_is_not_the_runs_change(self):
+        self.to_implement()
+        self.implement()
+        git(self.tmp, "checkout", "-q", "main")
+        (self.tmp / "tools" / "aidlc").mkdir(parents=True, exist_ok=True)
+        (self.tmp / "tools" / "aidlc" / "NOTE.txt").write_text("engine update\n")
+        git(self.tmp, "add", "tools/aidlc/NOTE.txt")
+        git(self.tmp, "commit", "-q", "-m", "engine update on main")
+        git(self.tmp, "checkout", "-q", f"aidlc/{REQ}")
+        git(self.tmp, "merge", "-q", "--no-edit", "main")
+        code, out = self.complete("IMPLEMENT")
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

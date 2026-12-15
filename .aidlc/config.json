@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "enforce_plan_scope": false,
   "project": "Team Leave Tracker (AIDLC demo)",
   "base_branch": "main",
   "branch_prefix": "aidlc/",
