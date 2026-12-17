@@ -9,7 +9,7 @@ Legend: **E** = engine at `complete` · **H** = Claude PreToolUse / Gemini Befor
 | 2 | Only the engine writes state, logs, approvals and records | **H**, **V** (hash chain + bound hashes) | `protected_paths` |
 | 3 | Approved artifacts can't change silently | engine `revalidate()` on every `next`, **V** | n/a |
 | 4 | No commits after G3 except the seal | **E** (MR stage), **V** | n/a |
-| 5 | Scope fence: only the plan's `allowed_files` | **H** (Claude), **E** (git diff), **V** | plan `allowed_files` |
+| 5 | Scope fence: only the plan's `allowed_files` (when `enforce_plan_scope` is `false`, other non-protected files are allowed and reported as warnings at REVIEW, `check` and G3) | **H** (Claude, Gemini CLI), **E** (git diff), **V** | plan `allowed_files`, `enforce_plan_scope` |
 | 6 | Governance files are protected | **E**, **H**, **V**, CODEOWNERS | `protected_paths` |
 | 7 | Plan can't grant `**`, `..`, or protected paths | **E** (PLAN) | n/a |
 | 8 | Every AC is planned, tested and reported | **E** (PLAN coverage, TEST report) | n/a |
@@ -37,6 +37,8 @@ Legend: **E** = engine at `complete` · **H** = Claude PreToolUse / Gemini Befor
 | 30 | Routes without DESIGN still declare affected files | **E** (PLAN requires `## Affected files`) | n/a |
 | 31 | Gemini CLI gets the same pre-edit guard and logging as Claude | **H** via `.gemini/settings.json` (BeforeTool/AfterTool on `write_file`, `replace`, `run_shell_command`); `.gemini/**` and `GEMINI.md` are protected | `protected_paths` |
 | 32 | No agent can type into a human-only prompt | Gemini's interactive shell is off in `.gemini/settings.json`, and the engine refuses human-only commands when `GEMINI_CLI` is set | n/a |
+| 33 | The AI may reopen an earlier stage of the same run, but only backwards, with a reason, on a clean tree, and a limited number of times | **E** (`revise`: later stages run again, approvals at or after the reopened stage are removed, reason in `feedback.md` and the audit log, budget → BLOCKED) | `budgets.max_revisions_per_run` |
+| 34 | Engine or config updates merged from the base branch don't count against a run | **E**, **V** (scans measure from the merge-base with `base_branch`) | `base_branch` |
 
 ## Changing a guardrail
 Guardrail files are protected paths. Change them by hand in a normal (non-AIDLC) MR, reviewed by the CODEOWNERS

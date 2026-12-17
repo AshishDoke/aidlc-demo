@@ -17,6 +17,7 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | Setting | Default | What it does |
 |---|---|---|
 | `version` | `1` | The format version of this file. |
+| `enforce_plan_scope` | `true` | When `true`, the AI may only change files listed in the approved plan's `allowed_files`: the guard blocks other files live, and they fail `complete`, `check` and CI. When `false` (advisory scope), the AI may change any non-protected file in IMPLEMENT and TEST; files outside the plan are reported as **warnings** at REVIEW, `check` and the G3 summary instead. Protected paths, secrets, test integrity and size limits are enforced either way. |
 | `base_branch` | `"main"` | The branch every run starts from and every merge request targets. The run records its commit as `base_sha` and checks all changes against it. |
 | `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/ABC-001`. |
 | `requirements_dir` | `"requirements"` | The folder the requirement is read from: `<dir>/<ID>.md`. |
@@ -35,6 +36,7 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | Setting | Default | What it does |
 |---|---|---|
 | `budgets.max_failed_completes_per_stage` | `5` | After this many failed `complete` attempts on one stage, the run becomes **BLOCKED** and a human has to unblock it. |
+| `budgets.max_revisions_per_run` | `3` | How many times the AI may run `aidlc.py revise` in one run to reopen an earlier stage (for example IMPLEMENT finds the plan missed a file). One more makes the run **BLOCKED**; `unblock` resets the count. Reopening a stage behind an approved gate removes that approval, so a human approves it again. |
 | `limits.max_files_changed` | `30` | The most files a run may change, not counting its own record files. More is a `max-files` violation. |
 | `limits.max_lines_changed` | `3000` | The most lines a run may change, measured from `base_sha`. More is a `max-lines` violation. |
 | `limits.max_tasks` | `12` | The most tasks (T1, T2, …) one run's plan may have. Each task becomes its own tagged commit in IMPLEMENT. A bigger plan fails PLAN and has to be reworked, or the requirement split. |

@@ -84,6 +84,7 @@
   <a href="#arch">Architecture</a>
   <a href="#lifecycle">Lifecycle and gates</a>
   <a href="#routes">Routes: full and quick</a>
+  <a href="#revise">Going back to an earlier stage</a>
   <div class="grp">Explore</div>
   <a href="#folders">Folder structure</a>
   <a href="#how">How one loop works</a>
@@ -116,7 +117,8 @@
   <h2>Why it exists</h2>
   <table>
     <tr><th>Problem with "just ask the AI to build it"</th><th>How AIDLC solves it</th></tr>
-    <tr><td>AI may skip steps, misunderstand the requirement, or drift out of scope</td><td>A fixed lifecycle with checks the AI cannot skip, plus a scope fence on which files may change</td></tr>
+    <tr><td>AI may skip steps, misunderstand the requirement, or drift out of scope</td><td>A fixed lifecycle with checks the AI cannot skip, plus a plan that lists which files should change (a hard fence, or warnings you see at G3)</td></tr>
+    <tr><td>The AI finds a mistake in an earlier stage halfway through</td><td><code>revise</code>: the AI reopens that stage in the same run, fixes the document, and every later stage runs again. No new requirement needed</td></tr>
     <tr><td>Nobody knows what the AI did or why</td><td>Append-only audit log: every stage, decision, tool call and approval, with who did it</td></tr>
     <tr><td>No human control before code is written</td><td>Human gates: approve the spec (G1), the design (G2) and the final result (G3)</td></tr>
     <tr><td>Long tasks break when the chat ends</td><td>Workflow state is saved to files, so you can resume any time, from any tool</td></tr>
@@ -215,7 +217,7 @@
     <tr><td>DESIGN</td><td><span class="tag t-ai">AI</span></td><td><code>design.md</code> (full route only)</td><td>Sections incl. "Affected files" and "Principles check", no code changes yet</td></tr>
     <tr><td>G2</td><td><span class="tag t-gate">human</span></td><td>approval</td><td>Bound to the design's hash</td></tr>
     <tr><td>PLAN</td><td><span class="tag t-ai">AI</span></td><td><code>plan.md</code> with tasks + <code>allowed_files</code></td><td>Every AC covered by a task and no task covers an unknown AC, scope not too broad, no protected paths. Without a design, the plan must list its "Affected files"</td></tr>
-    <tr><td>IMPLEMENT</td><td><span class="tag t-ai">AI</span></td><td>one commit per task <code>[ID][T1]…</code></td><td>All tasks committed, only allowed files changed, no secrets</td></tr>
+    <tr><td>IMPLEMENT</td><td><span class="tag t-ai">AI</span></td><td>one commit per task <code>[ID][T1]…</code></td><td>All tasks committed, no protected files changed, no secrets. Files outside the plan fail the stage, or are only warnings when <code>enforce_plan_scope</code> is <code>false</code></td></tr>
     <tr><td>TEST</td><td><span class="tag t-ai">AI</span> + <span class="tag t-eng">script</span></td><td><code>test-report.md</code></td><td>The <b>script runs the tests itself</b>, every AC has evidence, no skipped tests</td></tr>
     <tr><td>REVIEW</td><td><span class="tag t-ai">AI</span></td><td><code>review.md</code></td><td>Guardrail scan clean, passing tests recorded</td></tr>
     <tr><td>G3</td><td><span class="tag t-gate">human</span></td><td>approval</td><td>Bound to the review's hash and the exact commit</td></tr>
@@ -247,7 +249,7 @@
     <tr><td>Use for</td><td>New features, new roles or permissions, money, personal data, security, changes to existing rules or data</td><td>Small, low-risk changes: a label or wording, one rule tweak, a small addition to one screen, a bug fix</td></tr>
     <tr><td>Human gates</td><td>G1 spec, G2 design, G3 final</td><td>G3 only: you review the spec, plan, code, tests and review together</td></tr>
     <tr><td>Design</td><td><code>design.md</code>, approved at G2</td><td>None. The plan must list its "Affected files" instead</td></tr>
-    <tr><td>Limits</td><td>30 files, 3000 lines, 12 tasks</td><td>5 files, 300 lines, 4 tasks</td></tr>
+    <tr><td>Limits</td><td>30 files, 3000 lines, 12 tasks</td><td>15 files, 1000 lines, 6 tasks</td></tr>
   </table>
   <p>The limits count the product change (code, tests and other files the plan touches), not the sealed record that AIDLC
   writes at the end. Run <code>python tools/aidlc/aidlc.py routes</code> to see the routes defined in <code>.aidlc/config.json</code>.</p>
@@ -261,6 +263,37 @@
   </ul>
   <div class="callout">The AI never chooses or changes a route. <code>/aidlc-requirement</code> only <i>suggests</i> one; the person who
   commits the requirement decides. If a quick run hits its limits, the AI stops and tells you how to reroute.</div>
+</section>
+
+<section id="revise">
+  <h2>Going back to an earlier stage</h2>
+  <p>Sometimes a later stage shows that an earlier document was wrong or incomplete. For example, IMPLEMENT finds that the
+  plan missed a file, or TEST finds a case the spec didn't cover. The AI doesn't start a new requirement and doesn't edit
+  the old document in place. It reopens that stage of the <b>same run</b>:</p>
+<pre><code>python tools/aidlc/aidlc.py revise LT-007 --stage PLAN --reason "plan missed Data/Employee.cs" --client gemini-cli</code></pre>
+  <p>The run goes back to that stage in REWORK, with the reason added to <code>feedback.md</code>. The AI fixes the document,
+  completes the stage, and every later stage runs again with its checks. Task commits already made still count.</p>
+  <h3>What it can reopen</h3>
+  <p>Any earlier stage on the run's route that produces a document: ANALYZE (<code>spec.md</code>), DESIGN (<code>design.md</code>,
+  full route only), PLAN, IMPLEMENT, TEST or REVIEW. Gates are never reopened directly.</p>
+  <table>
+    <tr><th>Goes back to</th><th>Full route</th><th>Quick route</th></tr>
+    <tr><td>PLAN, IMPLEMENT, TEST or REVIEW, before G3</td><td>No human step</td><td>No human step</td></tr>
+    <tr><td>DESIGN</td><td>You approve G2 again</td><td>n/a</td></tr>
+    <tr><td>ANALYZE</td><td>You approve G1 and G2 again</td><td>No human step before G3</td></tr>
+    <tr><td>Anything, from MR (after G3)</td><td>You approve G3 again, plus G1/G2 if it goes back that far</td><td>You approve G3 again</td></tr>
+  </table>
+  <p>The rule: if the AI changes something you already approved, that approval is removed and you see the new version.</p>
+  <h3>When it can't go back</h3>
+  <ul>
+    <li>The run is waiting at a gate for you, or is BLOCKED or halted: a human acts first. Rejecting a gate is how <i>you</i> send it back.</li>
+    <li>The run is DONE and sealed: further changes need a new requirement.</li>
+    <li>It has uncommitted edits: it must commit or discard them first.</li>
+    <li>It has already gone back <code>budgets.max_revisions_per_run</code> times (default 3): the run becomes BLOCKED, and <code>unblock</code> resets the count.</li>
+    <li>The requirement file is always yours. If you edit it, the run goes back to ANALYZE on its own.</li>
+  </ul>
+  <div class="callout">Every time the AI goes back, the reason is written to <code>feedback.md</code> and the audit log
+  (<code>stage.revise</code>), so you can see what changed and why before you approve G3.</div>
 </section>
 
 <section id="folders">
@@ -420,6 +453,7 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
     <tr><th colspan="3">In a terminal (<code>…</code> = <code>python tools/aidlc/aidlc.py</code>)</th></tr>
     <tr><td>See all runs</td><td><code>… status</code></td><td>Terminal</td></tr>
     <tr><td>List the routes and their limits</td><td><code>… routes</code></td><td>Terminal</td></tr>
+    <tr><td>Reopen an earlier stage of the same run (the AI does this itself)</td><td><code>… revise LT-007 --stage PLAN --reason "…" --client &lt;you&gt;</code></td><td>AI chat or terminal</td></tr>
     <tr><td>AC → task → commit → test → review matrix</td><td><code>… trace LT-007</code></td><td>Terminal</td></tr>
     <tr><td>Approve a gate</td><td><code>… approve LT-007 G1</code></td><td>Your terminal (PowerShell; in Git Bash use <code>winpty python …</code>)</td></tr>
     <tr><td>Reject with feedback</td><td><code>… reject LT-007 G1 --comment "…"</code></td><td>Your terminal</td></tr>
@@ -439,7 +473,8 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
   <div class="cards">
     <div class="card"><b>Humans approve</b>AI can't run approve, reject or reroute. The script refuses inside Claude and Gemini sessions and needs a real terminal.</div>
     <div class="card"><b>Humans pick the route</b>The route comes from the committed requirement or a human <code>reroute</code>. CI checks the gates of that route, not the run's own state.</div>
-    <div class="card"><b>Scope fence</b>Only files in the approved plan may change. Claude and Gemini CLI are blocked live; everyone is re-checked at complete and in CI.</div>
+    <div class="card"><b>Plan scope</b>The plan lists the files a run should change. With <code>enforce_plan_scope: true</code> other files are blocked live (Claude, Gemini CLI) and fail at complete and in CI. With <code>false</code> (this repo) they are allowed and shown as warnings at REVIEW and G3.</div>
+    <div class="card"><b>Going back</b>The AI may reopen an earlier stage with <code>revise</code>, at most 3 times per run. Approvals it passes back over are removed.</div>
     <div class="card"><b>Principles</b><code>principles.md</code> is read by every stage. Breaking a MUST is CRITICAL in review.</div>
     <div class="card"><b>Protected files</b>Rules, skills, engine, CI and requirements can't be changed by an AI run.</div>
     <div class="card"><b>Honest tests</b>The script runs the tests. Skipped, deleted or fake tests are detected.</div>
@@ -502,6 +537,8 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
         <tr><td><code>profiles</code></td><td><code>full</code> (default), <code>quick</code></td><td>The routes. Each lists its stages and its own limits. A route may drop G1 and DESIGN+G2, never ANALYZE, PLAN, IMPLEMENT, TEST, REVIEW, G3 or MR.
           Write the "when to use" description in your own terms: <code>/aidlc-requirement</code> uses it to suggest a route.</td></tr>
         <tr><td><code>budgets.max_failed_completes_per_stage</code></td><td>5</td><td>How many failed attempts before a run is BLOCKED for a human</td></tr>
+        <tr><td><code>budgets.max_revisions_per_run</code></td><td>3 (default)</td><td>How many times the AI may reopen an earlier stage with <code>revise</code> before the run is BLOCKED for a human</td></tr>
+        <tr><td><code>enforce_plan_scope</code></td><td><code>false</code></td><td><code>true</code>: only files in the plan may change (hard fence). <code>false</code>: the AI may change any non-protected file in IMPLEMENT and TEST, and files outside the plan are warnings at G3. Protected paths, secrets, tests and limits are enforced either way</td></tr>
         <tr><td><code>lock_minutes</code></td><td>120</td><td>How long one AI session holds a requirement</td></tr>
         <tr><td><code>jira.enabled</code></td><td><code>false</code></td><td><code>true</code> to pull requirements from Jira (see step 9)</td></tr>
         <tr><td><code>required_sections</code></td><td>per stage</td><td>Add headings your organisation always wants (e.g. "Rollback plan" in DESIGN). Update the matching template too.</td></tr>
@@ -617,7 +654,9 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
   </table>
 
   <p><b>How does it know <i>where</i> to change code?</b> The AI explores the codebase in ANALYZE and DESIGN, guided by the module map in
-  <code>project.md</code>, and lists the exact "Affected files". <b>You check that list at G2.</b> It then becomes the scope fence the script enforces.</p>
+  <code>project.md</code>, and lists the exact "Affected files". <b>You check that list at G2.</b> It then becomes the plan's file list:
+  enforced by the script, or reported as warnings at G3 when <code>enforce_plan_scope</code> is <code>false</code>. If the AI later finds a
+  file missing, it reopens PLAN with <code>revise</code>.</p>
 
   <details><summary>Minimal file set to commit (copy-paste list)</summary>
 <pre class="tree">tools/aidlc/                              <span class="c"># copy as-is</span>
@@ -649,7 +688,9 @@ CODEOWNERS</pre></details>
   <h2>FAQ and glossary</h2>
   <details><summary>Does anything run in the background?</summary><p>No. The workflow moves only while an AI chat is running <code>/aidlc-run</code>. Between sessions, everything waits safely in the state files.</p></details>
   <details><summary>Can I switch from Claude to Copilot or Gemini halfway?</summary><p>Yes. The state lives in files, not in the chat. The audit log records which tool did each stage. Just don't run two tools on the same requirement at the same time.</p></details>
-  <details><summary>What if the AI edits something it shouldn't?</summary><p>Claude and Gemini CLI are blocked immediately by a hook. For Copilot and Gemini Code Assist, the script's git-diff check fails the stage, and CI fails the MR.</p></details>
+  <details><summary>What if the AI edits something it shouldn't?</summary><p>Protected files (rules, engine, CI, requirements) are blocked immediately by a hook in Claude and Gemini CLI. For Copilot and Gemini Code Assist, the script's git-diff check fails the stage, and CI fails the MR. Files that are only outside the plan are blocked the same way when <code>enforce_plan_scope</code> is <code>true</code>, and shown as warnings at G3 when it is <code>false</code>.</p></details>
+  <details><summary>The AI found a mistake in an earlier stage. Does it need a new requirement?</summary><p>No. It runs <code>revise &lt;ID&gt; --stage &lt;STAGE&gt;</code> to reopen that stage of the same run, fixes the document, and the later stages run again. If that crosses a gate you already approved, you approve it again. See <a href="#revise">Going back to an earlier stage</a>.</p></details>
+  <details><summary>I merged engine or config updates from main into a run branch. Do they count against the run?</summary><p>No. Checks measure the run's changes from where its branch last met <code>main</code>, so changes that arrive by merging <code>main</code> aren't counted as the run's own. Make AIDLC changes on <code>main</code>, never on the run branch.</p></details>
   <details><summary>Quick or full: which should I pick?</summary><p>Quick when reading the finished result is enough to judge it: a label, wording, a bug fix, one rule tweak. Full when you'd want to agree the approach before any code is written: new screens, roles, data or rules. If in doubt, pick full. You can reroute either way later.</p></details>
   <details><summary>On the quick route, can I still check the spec before it's built?</summary><p>Yes. After ANALYZE writes <code>spec.md</code>, run <code>reroute &lt;ID&gt; full</code>. The run stops at G1 for your approval and continues on the full route.</p></details>
   <details><summary>Push says "max-lines" but my change is tiny</summary><p>The limits count the product change, not the sealed record. Engines before the fix in this repo counted the record too, which could push a small quick-route change over 300 lines. Make sure your branch was started from a <code>main</code> that has the fixed engine.</p></details>
@@ -664,9 +705,10 @@ CODEOWNERS</pre></details>
     <tr><td>Principles</td><td><code>principles.md</code>: the project's rules that always win. Spec Kit calls it a constitution</td></tr>
     <tr><td>Clarify / Analyze</td><td><code>/aidlc-clarify</code> asks questions to remove ambiguity; <code>/aidlc-analyze</code> checks the documents are consistent. Not the same as the ANALYZE stage</td></tr>
     <tr><td>Skill</td><td>A Markdown file of instructions the AI follows for one stage</td></tr>
-    <tr><td>Scope fence</td><td><code>allowed_files</code> in the plan: the only files the AI may change</td></tr>
+    <tr><td>Scope fence</td><td><code>allowed_files</code> in the plan: the files the AI should change. A hard limit when <code>enforce_plan_scope</code> is <code>true</code>, warnings when <code>false</code></td></tr>
+    <tr><td>Revise</td><td>The AI reopening an earlier stage of the same run (<code>aidlc.py revise</code>). Limited per run; approvals it passes back over are removed</td></tr>
     <tr><td>Seal</td><td>Copying the finished run into <code>.aidlc/records/</code> and committing it as evidence</td></tr>
-    <tr><td>REWORK / BLOCKED</td><td>Sent back with feedback / stopped after too many failed checks</td></tr>
+    <tr><td>REWORK / BLOCKED</td><td>Sent back with feedback (a human rejection or an AI <code>revise</code>) / stopped after too many failed checks or revisions</td></tr>
   </table>
 </section>
 </main>

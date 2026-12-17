@@ -42,6 +42,29 @@ quick            ANALYZE ──────────────────�
 - **A `quick` run that grows too big fails its checks** until a human reroutes it.
 - Define your own routes in `.aidlc/config.json` (see `.aidlc/config.notes.md`). List them with `python tools/aidlc/aidlc.py routes`.
 
+### Going back to an earlier stage
+If a later stage shows an earlier document was wrong (for example IMPLEMENT finds the plan missed a file), the AI does
+not start a new requirement and does not edit the old document in place. It reopens that stage of the **same run**:
+```
+python tools/aidlc/aidlc.py revise ABC-001 --stage PLAN --reason "plan missed src/orders/OrderMapper.cs" --client <you>
+```
+- The run goes back to that stage in REWORK, with the reason in `feedback.md`. Every later stage runs again; task commits
+  already made still count.
+- It can reopen any earlier stage that writes a document (ANALYZE, DESIGN, PLAN, IMPLEMENT, TEST, REVIEW), never a gate.
+- **If it goes back past a gate you approved, that approval is removed** and you approve it again. Going back to PLAN or
+  later before G3 needs no human step.
+- It can't go back while a gate waits for you, while the run is BLOCKED or halted, after it is DONE, or with uncommitted
+  edits. After `budgets.max_revisions_per_run` (default 3) the run is BLOCKED; `unblock` resets the count.
+
+### Plan scope: hard fence or warnings
+`enforce_plan_scope` in `.aidlc/config.json` decides what happens when the AI changes a file the plan doesn't list.
+- `true` (default): the guard blocks it live and it fails `complete`, `check` and CI. If the plan really missed a file,
+  the AI reopens PLAN with `revise`.
+- `false`: in IMPLEMENT and TEST the AI may change any non-protected file. Files outside the plan show as **warnings**
+  at REVIEW, `check` and in the G3 summary, so you see them before approving.
+
+Protected paths, secrets, test integrity and size limits are enforced either way.
+
 ### Optional commands (from Spec Kit)
 | Command | What it does | When |
 |---|---|---|
@@ -276,10 +299,13 @@ The AI is blocked from running these. Run them in your own terminal.
 - **The AI says a command or edit was "blocked by AIDLC guardrail".** That is the guard working. The AI must stay inside
   the stage's allowed files and must not run network commands like `curl`. If the block is wrong for your project, a human
   changes `guardrails.json` on `main`, in a separate reviewed commit.
-- **A problem found in REVIEW can't be fixed in REVIEW.** In that stage the engine lets the AI write only `review.md`. The
-  AI lists the issue, and if you want it fixed, **reject G3** with a comment. The run goes back so the fix can be made and
-  tested.
-- **A run is BLOCKED.** It failed the same stage's checks 5 times. Look at the errors (`/aidlc-status`), then run `unblock`.
+- **A problem found in REVIEW can't be fixed in REVIEW.** In that stage the engine lets the AI write only `review.md`. To
+  fix code, the AI reopens IMPLEMENT with `revise`, and the fix is made and tested again. If the AI only lists the issue
+  and you want it fixed, **reject G3** with a comment.
+- **The AI says the plan (or spec) is missing something.** It should run `revise <ID> --stage PLAN` (or `ANALYZE`), not
+  ask you to edit files or start a new requirement. See "Going back to an earlier stage".
+- **A run is BLOCKED.** It failed the same stage's checks 5 times, or went back to earlier stages more than
+  `max_revisions_per_run` times. Look at the errors (`/aidlc-status`), then run `unblock`.
 - **The hooks don't start on Windows.** In `.claude/settings.json` (or `.gemini/settings.json`), change `python` to
   `py`, or to the full path of `python.exe`.
 - **Gemini blocks every edit with "can't open file ... aidlc.py".** Gemini was started outside the repository root.

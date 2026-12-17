@@ -66,12 +66,16 @@ sequenceDiagram
    validated subset of the lifecycle, stored in `state.json` at intake. G1 and DESIGN+G2 may be left out; ANALYZE,
    PLAN, IMPLEMENT, TEST, REVIEW, G3 and MR never. Gates can only be passed by `approve`; the route can only be changed
    by a human `reroute`, which moves the run back to the first unmet gate or stage when the new route is heavier.
+   The AI may move the run backwards with `revise` (an earlier stage of the same run, with a reason): later stages run
+   again, approvals at or after that stage are removed, and a per-run budget (`max_revisions_per_run`) ends in BLOCKED.
 3. **Stage exit checks**: required sections, numbered ACs, plan JSON and AC coverage, one tagged commit per task,
    tests run by the engine itself, the guardrail scan, and no commits after G3.
 4. **Approvals**: human-only (TTY required, refused inside Claude Code), bound to the artifact hash (G3 also to HEAD),
    and revoked automatically if the artifact or commit changes.
 5. **Audit log**: append-only JSONL, SHA-256 hash chain, secrets redacted, actor = `ai:<client>/<model>` | `human:<git user>` | `engine`.
-6. **Guard**: scope fence for Claude hooks. The same rules are re-checked from the git diff for every client.
+6. **Guard**: scope fence for Claude and Gemini CLI hooks. The same rules are re-checked from the git diff for every
+   client, measured from the merge-base with `base_branch`. With `enforce_plan_scope: false`, files outside the plan are
+   allowed and reported as warnings instead; protected paths stay blocked.
 7. **Resume**: idempotent `next`. Re-validates the branch, approvals and requirement source. Derives task progress from
    `[ID][Tn]` commit tags.
 8. **Concurrency and safety**: per-run lock with expiry, failed-attempt budget → BLOCKED, `HALT` kill switch.
