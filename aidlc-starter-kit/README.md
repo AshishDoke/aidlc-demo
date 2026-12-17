@@ -119,6 +119,7 @@ stage reads it, DESIGN checks against it, and REVIEW reports on it.
 | `.gitlab-ci.yml`, `.gitlab/CODEOWNERS` | CI backstop (engine tests + `verify` on every MR) and owners | **Yes**: build job, owner groups |
 | `.gitignore`, `.gitattributes` | AIDLC entries (run state ignored, records kept with LF) | Merge with your own |
 | `docs/ARCHITECTURE.md`, `docs/GUARDRAILS.md`, `docs/REVIEW-NOTES.md` | How it works, every guardrail, known limitations | No (read them) |
+| `tools/aidlc-init/` (optional) | `/aidlc-init`: reads your repositories and drafts `project.md`, `principles.md` and config suggestions into `drafts/context/` for you to review. See `tools/aidlc-init/README.md` | No. To get `/aidlc-init`, copy the files in `tools/aidlc-init/install/` into `.claude/`, `.gemini/` and `.github/` |
 | `tools/mdread/` (optional) | Read-aloud viewer: opens any `.md` file or run artifact as a page that reads itself aloud. Standard Python only; uses no AI tokens. See `tools/mdread/README.md` | No. To get `/aidlc-read`, copy the files in `tools/mdread/install/` into `.claude/`, `.gemini/` and `.github/` |
 
 ---
@@ -161,6 +162,10 @@ git init -b main
 Replace every `<...>` placeholder: product, tech stack, **build / test / run commands**, folder layout, engineering defaults,
 conventions, and the package allow-list. Be concrete. The AI follows this file at every stage, and the more it says, the
 fewer questions and surprises you get at G1 and G2.
+
+**Shortcut:** install `/aidlc-init` (see `tools/aidlc-init/README.md`) and run it. It reads your repositories, asks a
+few questions, and drafts `project.md`, `principles.md` and suggested settings for steps 3 and 4 into `drafts/context/`.
+You review the drafts and move them into place.
 
 ### 3. Set the engine config in `.aidlc/config.json` (required)
 - `project`: your project's name.

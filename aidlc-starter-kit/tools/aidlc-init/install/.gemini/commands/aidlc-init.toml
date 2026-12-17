@@ -1,0 +1,17 @@
+# Invoked via: /aidlc-init   or   /aidlc-init <main repo path> [<context repo path> ...] [one-line product description]
+description = "Read the repositories and write draft AIDLC context files (project.md, principles.md) to drafts/context/."
+prompt = """
+# AIDLC init (Gemini CLI adapter)
+
+Arguments: {{args}}
+
+Read `.claude/skills/aidlc-init/SKILL.md` and follow it exactly. It is the shared instruction file for this command
+(it lives under `.claude/` but is not specific to Claude). Where it mentions a question dialog tool, ask in plain
+chat text instead.
+
+Hard rules (repeated here because they matter most):
+- Write only in `drafts/context/`. Never write in `.aidlc/`, `.claude/`, `.gemini/`, `.github/`, `requirements/` or source files.
+- Read only: no builds, installs, or git commands that change anything. Don't fetch links yourself.
+- Never invent commands, paths or rules: write `TODO:` instead, and label inferences `(suggested)`.
+- Run `python tools/aidlc-init/check_context.py` before handing over, and fix every ERROR.
+"""

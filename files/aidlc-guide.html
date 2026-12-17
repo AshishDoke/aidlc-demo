@@ -301,6 +301,11 @@
 <pre class="tree">aidlc-demo/
 ├── <b>tools/aidlc/aidlc.py</b>            <span class="c"># the engine: state, gates, checks, audit (Python, no dependencies)</span>
 │   └── tests/test_engine.py        <span class="c"># 30 self-tests</span>
+├── <b>tools/aidlc-init/</b>               <span class="c"># /aidlc-init: drafts project.md + principles.md from your code (optional)</span>
+│   ├── check_context.py            <span class="c">#   checks the drafts: headings, leftover placeholders, paths that don't exist</span>
+│   ├── templates/                  <span class="c">#   blank project.md / principles.md formats</span>
+│   └── install/                    <span class="c">#   command files a human copies into .claude/ .gemini/ .github/</span>
+├── <b>tools/mdread/</b>                   <span class="c"># /aidlc-read: opens any .md as a page that reads itself aloud (optional, no AI tokens)</span>
 ├── <b>.aidlc/</b>
 │   ├── config.json                 <span class="c"># base branch, test command, routes (profiles) and their limits, required sections</span>
 │   ├── policies/guardrails.json    <span class="c"># protected paths, blocked commands, secret patterns</span>
@@ -315,18 +320,19 @@
 │   └── records/&lt;ID&gt;/               <span class="c"># SEALED evidence, committed with the MR</span>
 ├── <b>.claude/</b>                        <span class="c"># Claude Code adapter</span>
 │   ├── settings.json               <span class="c">#   hooks (guard, log) + denied commands</span>
-│   └── skills/                     <span class="c">#   /aidlc-run /aidlc-status /aidlc-requirement /aidlc-clarify /aidlc-analyze</span>
+│   └── skills/                     <span class="c">#   /aidlc-run /aidlc-status /aidlc-requirement /aidlc-clarify /aidlc-analyze /aidlc-init /aidlc-read</span>
 ├── <b>.github/</b>                        <span class="c"># Copilot adapter</span>
 │   ├── copilot-instructions.md
-│   └── prompts/                    <span class="c">#   aidlc-run, aidlc-status, aidlc-clarify, aidlc-analyze</span>
+│   └── prompts/                    <span class="c">#   aidlc-run, aidlc-status, aidlc-clarify, aidlc-analyze, aidlc-init, aidlc-read</span>
 ├── <b>.gemini/</b>                        <span class="c"># Gemini adapter</span>
 │   ├── settings.json               <span class="c">#   hooks (guard, log), context files, interactive shell off</span>
-│   └── commands/*.toml             <span class="c">#   the same five commands for Gemini CLI</span>
+│   └── commands/*.toml             <span class="c">#   the same seven commands for Gemini CLI</span>
 ├── AGENTS.md                       <span class="c"># shared rules every AI must follow</span>
 ├── CLAUDE.md  GEMINI.md            <span class="c"># small per-tool pointers to AGENTS.md</span>
 ├── .githooks/pre-push              <span class="c"># verify before pushing</span>
 ├── .gitlab-ci.yml  .gitlab/CODEOWNERS  <span class="c"># CI verify + who owns governance files</span>
 ├── drafts/requirements/            <span class="c"># drafts from /aidlc-requirement, waiting for human review</span>
+├── drafts/context/                 <span class="c"># drafts from /aidlc-init: project.md, principles.md, config-suggestions.md</span>
 ├── requirements/LT-001…LT-007.md   <span class="c"># demo requirements (Team Leave Tracker)</span>
 ├── app/                            <span class="c"># the app, built BY the AIDLC runs</span>
 └── docs/                           <span class="c"># architecture, guardrails, review notes, gemini-user-policy.toml</span></pre>
@@ -450,6 +456,8 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
     <tr><td>Start or resume a requirement</td><td><code>/aidlc-run LT-007</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
     <tr><td>Check the documents agree (read-only)</td><td><code>/aidlc-analyze LT-007</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
     <tr><td>See all runs and what's waiting</td><td><code>/aidlc-status</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><td>Draft <code>project.md</code> and <code>principles.md</code> from your code (first-time setup, or to refresh them)</td><td><code>/aidlc-init</code> or <code>/aidlc-init . ../server-repo</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
+    <tr><td>Listen to a requirement or run document</td><td><code>/aidlc-read LT-007 spec</code></td><td>Claude Code, Gemini CLI, Copilot</td></tr>
     <tr><th colspan="3">In a terminal (<code>…</code> = <code>python tools/aidlc/aidlc.py</code>)</th></tr>
     <tr><td>See all runs</td><td><code>… status</code></td><td>Terminal</td></tr>
     <tr><td>List the routes and their limits</td><td><code>… routes</code></td><td>Terminal</td></tr>
@@ -463,6 +471,8 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
     <tr><td>Emergency stop for all AI runs</td><td><code>… halt --reason "…"</code> / <code>… unhalt</code></td><td>Your terminal</td></tr>
     <tr><td>Check log integrity and scope</td><td><code>… verify</code></td><td>Terminal / CI</td></tr>
     <tr><td>Self-test the engine</td><td><code>python -m unittest discover -s tools/aidlc/tests</code></td><td>Terminal</td></tr>
+    <tr><td>Check the context files (drafts, or the live ones)</td><td><code>python tools/aidlc-init/check_context.py</code> / <code>… --dir .aidlc/context</code></td><td>Terminal</td></tr>
+    <tr><td>Open a document as a page that reads itself aloud</td><td><code>python tools/mdread/mdread.py LT-007 spec</code> (add <code>--edge</code> for the best Windows voices)</td><td>Terminal</td></tr>
   </table>
   <p>In Gemini Code Assist, ask for the same thing in words, for example <i>"Follow .aidlc/skills/consistency.md for LT-007"</i>.
   Commands marked "your terminal" are human-only. Every assistant is blocked from running them.</p>
@@ -508,7 +518,7 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
     <tr><th>#</th><th>Area</th><th>File(s)</th><th>Action</th><th>Needed?</th></tr>
     <tr><td>1</td><td>Engine and kit</td><td><code>tools/aidlc/</code>, <code>.aidlc/skills/</code>, <code>templates/</code>, <code>policies/</code>, <code>runs/.gitkeep</code></td><td>Copy</td><td>Required</td></tr>
     <tr><td>2</td><td>Settings</td><td><code>.aidlc/config.json</code></td><td>Edit for your repo</td><td>Required</td></tr>
-    <tr><td>3</td><td>Project background and principles</td><td><code>.aidlc/context/project.md</code>, <code>principles.md</code></td><td>Write from scratch</td><td>Required (principles recommended)</td></tr>
+    <tr><td>3</td><td>Project background and principles</td><td><code>.aidlc/context/project.md</code>, <code>principles.md</code></td><td>Draft with <code>/aidlc-init</code>, then review and correct</td><td>Required (principles recommended)</td></tr>
     <tr><td>4</td><td>Stage skills and templates</td><td><code>.aidlc/skills/*.md</code>, <code>.aidlc/templates/*.md</code></td><td>Replace demo-specific examples</td><td>Required</td></tr>
     <tr><td>5</td><td>Guardrails</td><td><code>.aidlc/policies/guardrails.json</code></td><td>Add your protected paths and test patterns</td><td>Required</td></tr>
     <tr><td>6</td><td>AI tool setup</td><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>.claude/</code>, <code>.gemini/</code>, <code>.github/</code>, <code>.vscode/</code></td><td>Merge with your existing files</td><td>Required for the tool(s) you use</td></tr>
@@ -562,7 +572,17 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
       Use the demo's <code>project.md</code> as a model for structure, not content.
       <p>Then write <code>.aidlc/context/principles.md</code>: a short list of rules that always win, using MUST and SHOULD
       (for example "every AC has an automated test", "no new package without approval"). Keep <code>project.md</code> for
-      <i>what</i> the stack is, and <code>principles.md</code> for <i>which rules can't be broken</i>.</p></li>
+      <i>what</i> the stack is, and <code>principles.md</code> for <i>which rules can't be broken</i>.</p>
+      <div class="callout"><b>Shortcut: <code>/aidlc-init</code>.</b> Install it first: copy the three files in
+      <code>tools/aidlc-init/install/</code> into <code>.claude/</code>, <code>.gemini/</code> and <code>.github/</code>.
+      Then run <code>/aidlc-init</code>, or <code>/aidlc-init . ../server-repo</code> to give it a read-only context repository.
+      It reads your build files, CI, folders and a sample of typical code, then asks a few questions the code can't answer.
+      The most important one is <i>which folders may AI change?</i> It writes three drafts to <code>drafts/context/</code>:
+      <code>project.md</code>, <code>principles.md</code>, and <code>config-suggestions.md</code>, which covers
+      <code>test_command</code>, <code>enforce_plan_scope</code> and protected paths for read-only folders.
+      Anything it inferred is marked <code>(suggested)</code>, and anything it couldn't find is marked <code>TODO:</code>.
+      You resolve both, check the drafts with <code>python tools/aidlc-init/check_context.py</code>, then <b>move</b> them into
+      <code>.aidlc/context/</code> and apply the settings by hand. The AI never writes the rules it is held to.</div></li>
 
     <li><b>Remove demo-specific details from the stage skills and templates.</b> A few files still contain Leave Tracker / .NET examples
       that would mislead the AI in your repo:
@@ -669,7 +689,8 @@ python tools/aidlc/aidlc.py reject LT-007 G3 --comment "Also update the browser 
 .aidlc/runs/.gitkeep
 .githooks/pre-push
 .claude/settings.json                     <span class="c"># merged</span>
-.claude/skills/aidlc-*/                   <span class="c"># run, status, requirement, clarify, analyze</span>
+.claude/skills/aidlc-*/                   <span class="c"># run, status, requirement, clarify, analyze (+ init, read if installed)</span>
+tools/aidlc-init/  tools/mdread/          <span class="c"># optional helpers: /aidlc-init and /aidlc-read</span>
 .github/copilot-instructions.md           <span class="c"># merged</span>
 .github/prompts/aidlc-*.prompt.md
 .gemini/settings.json                     <span class="c"># merged</span>
@@ -694,6 +715,8 @@ CODEOWNERS</pre></details>
   <details><summary>Quick or full: which should I pick?</summary><p>Quick when reading the finished result is enough to judge it: a label, wording, a bug fix, one rule tweak. Full when you'd want to agree the approach before any code is written: new screens, roles, data or rules. If in doubt, pick full. You can reroute either way later.</p></details>
   <details><summary>On the quick route, can I still check the spec before it's built?</summary><p>Yes. After ANALYZE writes <code>spec.md</code>, run <code>reroute &lt;ID&gt; full</code>. The run stops at G1 for your approval and continues on the full route.</p></details>
   <details><summary>Push says "max-lines" but my change is tiny</summary><p>The limits count the product change, not the sealed record. Engines before the fix in this repo counted the record too, which could push a small quick-route change over 300 lines. Make sure your branch was started from a <code>main</code> that has the fixed engine.</p></details>
+  <details><summary>Writing project.md feels like a lot of work. Can the AI do it?</summary><p>It can write the first draft. Run <code>/aidlc-init</code>: it reads your code and drafts <code>project.md</code>, <code>principles.md</code> and suggested settings into <code>drafts/context/</code>. A human still reviews them and moves them into <code>.aidlc/context/</code>, because those files are the rules the AI is held to. Running it again later suggests updates instead of rewriting your text. See <a href="#existing">Adopting in an existing repo</a>.</p></details>
+  <details><summary>The documents are long. Can I listen to them instead?</summary><p>Yes. <code>/aidlc-read LT-007 spec</code> (or <code>python tools/mdread/mdread.py LT-007 spec</code>) opens the document as a page that reads itself aloud in your browser. Click any paragraph to start from there. It uses the browser's own speech, so it costs no AI tokens. For confidential documents, pick a local voice: voices named "Online" or "Natural" send the text to a speech service.</p></details>
   <details><summary>Why doesn't Gemini Code Assist have /aidlc-run?</summary><p>Code Assist's agent mode doesn't load the project's <code>.gemini/commands</code> or hooks. It does read <code>GEMINI.md</code>, so ask it in words to follow <code>.aidlc/skills/orchestrator.md</code>. Install the user policy file so human-only commands are blocked.</p></details>
   <details><summary>Can the AI fake an approval?</summary><p>It's blocked several ways locally, but a determined process on the same machine could forge files. For full assurance, approvals should come from GitLab MR approvals or Jira (a planned enhancement).</p></details>
   <table>
