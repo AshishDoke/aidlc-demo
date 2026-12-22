@@ -4,6 +4,7 @@
   "project": "Team Leave Tracker (AIDLC demo)",
   "base_branch": "main",
   "branch_prefix": "aidlc/",
+  "branch_pattern": "aidlc\\/[A-Z][A-Z0-9]+-[0-9]+",
   "requirements_dir": "requirements",
   "id_pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
   "lock_minutes": 120,
@@ -56,5 +57,18 @@
 
   "mr": {
     "ai_may_push_feature_branch": true
+  },
+
+  "usage": {
+    "enabled": true,
+    "currency": "USD",
+    "clients": {
+      "claude-code": { "plan": "Claude Pro", "monthly_fee": 20 },
+      "gemini-cli":  { "plan": "Gemini Code Assist for individuals (free)", "monthly_fee": 0 },
+      "copilot":     { "plan": "Copilot Pro", "monthly_fee": 10,
+                       "premium_allowance": null, "premium_overage_price": null }
+    },
+    "share_weights": { "input": 1, "cache_write": 1.25, "cache_read": 0.1, "output": 5 },
+    "copilot_otel_file": null
   }
 }

@@ -19,7 +19,11 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | `version` | `1` | The format version of this file. |
 | `enforce_plan_scope` | `true` | When `true`, the AI may only change files listed in the approved plan's `allowed_files`: the guard blocks other files live, and they fail `complete`, `check` and CI. When `false` (advisory scope), the AI may change any non-protected file in IMPLEMENT and TEST; files outside the plan are reported as **warnings** at REVIEW, `check` and the G3 summary instead. Protected paths, secrets, test integrity and size limits are enforced either way. |
 | `base_branch` | `"main"` | The branch every run starts from and every merge request targets. The run records its commit as `base_sha` and checks all changes against it. |
-| `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/ABC-001`. |
+| `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/ABC-001`. Used only when `branch_template` and `branch_example` are not set. |
+| `branch_template` | (not set) | Optional. The run's branch name, with `{req}` for the requirement ID and `{slug}` for its title in kebab-case, for example `feature/{req}/{slug}`. Wins over `branch_example` and `branch_prefix`. |
+| `branch_example` | (not set) | Optional. A real branch name such as `feature/ABC-00027/add_tab`. The engine turns it into a template (`feature/{req}/{slug}`). Used when `branch_template` is not set. |
+| `branch_pattern` | (not set) | Optional regular expression that every run's branch name must fully match, for example your Git host's branch rules. A name that doesn't match stops the run before it starts. |
+| `branch_slug_max_length` | `40` | The longest `{slug}` part, in characters. |
 | `requirements_dir` | `"requirements"` | The folder the requirement is read from: `<dir>/<ID>.md`. |
 | `id_pattern` | `^[A-Z][A-Z0-9]+-[0-9]+$` | Requirement IDs must match this pattern: capital letters, a dash and a number, such as `ABC-001`. |
 | `lock_minutes` | `120` | How long a run is locked to the client working on it. Another client can't take over until the lock runs out, or a human runs `aidlc.py unlock <ID>`. |
@@ -96,3 +100,18 @@ rename it in the matching `.aidlc/templates/*.md` file as well.
 
 `glab` is GitLab's tool. On GitHub, open a pull request in the web UI (or with `gh pr create`) instead, using
 `.aidlc/records/<ID>/artifacts/mr.md` as the description.
+
+## Token usage (`usage`)
+
+The engine records how many AI tokens each run used, per stage. It reads the token counts the AI clients already keep on this machine: Claude Code (`~/.claude/projects/`), Gemini CLI (`~/.gemini/tmp/`), Copilot CLI (`~/.copilot/session-store.db`) and, optionally, a VS Code Copilot Chat OpenTelemetry file. Calls made while a run waits at a gate or is BLOCKED are not counted. No prompt, response or file content is copied. The totals are sealed into `.aidlc/records/<ID>/usage.json`. Usage tracking is reporting only: it never fails a stage.
+
+| Setting | Value | What it does |
+|---|---|---|
+| `usage.enabled` | `true` | `false` turns usage tracking off. |
+| `usage.currency` | `"USD"` | The currency of the fees below, for display. |
+| `usage.clients.<client>.plan` / `monthly_fee` | `null` | Set these to your plan for each AI client, for example `"Claude Pro"` and `20`. A run's spend is its share of the monthly fee: its weighted tokens divided by all weighted tokens used with that client on this machine that month. Spend is never stored; it is worked out when you ask. While `monthly_fee` is `null`, only tokens are shown. |
+| `usage.clients.copilot.premium_allowance` / `premium_overage_price` | `null` | Optional: the Copilot premium requests included each month, and the price of each extra one. |
+| `usage.share_weights` | input 1, cache_write 1.25, cache_read 0.1, output 5 | How much each kind of token counts when the fee is shared. |
+| `usage.copilot_otel_file` | `null` | Optional path to a VS Code Copilot Chat OpenTelemetry export, for Copilot Chat token counts. |
+
+See it with `python tools/aidlc/aidlc.py usage <ID>` (one run), `usage --all` (every run, live and sealed), `--refresh` (re-read an open run first), `--no-spend` (tokens only) or `--json`.

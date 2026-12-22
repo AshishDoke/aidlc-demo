@@ -11,9 +11,14 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | Setting | Value | What it does |
 |---|---|---|
 | `version` | `1` | The format version of this file. |
+| `enforce_plan_scope` | `false` | When `true` (the engine's default), the AI may only change files listed in the approved plan's `allowed_files`: the guard blocks other files live, and they fail `complete`, `check` and CI. When `false` (advisory scope, as in this demo), the AI may change any non-protected file in IMPLEMENT and TEST; files outside the plan are reported as **warnings** at REVIEW, `check` and the G3 summary instead. Protected paths, secrets, test integrity and size limits are enforced either way. |
 | `project` | `"Team Leave Tracker (AIDLC demo)"` | The project's name. It is only for reading. |
 | `base_branch` | `"main"` | The branch every run starts from and every merge request targets. The run records its commit as `base_sha` and checks all changes against it. Default `main`. |
-| `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/LT-005`. Default `aidlc/`. |
+| `branch_prefix` | `"aidlc/"` | Each run works on `<prefix><ID>`, for example `aidlc/LT-005`. Default `aidlc/`. Used only when `branch_template` and `branch_example` are not set. |
+| `branch_template` | (not set) | Optional. The run's branch name, with `{req}` for the requirement ID and `{slug}` for its title in kebab-case, for example `feature/{req}/{slug}`. Wins over `branch_example` and `branch_prefix`. |
+| `branch_example` | (not set) | Optional. A real branch name such as `feature/ABC-00027/add_tab`. The engine turns it into a template (`feature/{req}/{slug}`). Used when `branch_template` is not set. |
+| `branch_pattern` | (not set) | Optional regular expression that every run's branch name must fully match, for example your Git host's branch rules. A name that doesn't match stops the run before it starts. |
+| `branch_slug_max_length` | `40` | The longest `{slug}` part, in characters. |
 | `requirements_dir` | `"requirements"` | The folder the requirement is read from: `<dir>/<ID>.md`. Default `requirements`. |
 | `id_pattern` | `^[A-Z][A-Z0-9]+-[0-9]+$` | Requirement IDs must match this pattern: capital letters, a dash and a number, such as `LT-005`. |
 | `lock_minutes` | `120` | How long a run is locked to the client working on it. Another client can't take over until the lock runs out, or a human runs `aidlc.py unlock <ID>`. Default 120. |
@@ -30,6 +35,7 @@ hand on `main`, commit it on its own, and make the change when no run is in prog
 | Setting | Value | What it does |
 |---|---|---|
 | `budgets.max_failed_completes_per_stage` | `5` | After this many failed `complete` attempts on one stage, the run becomes **BLOCKED** and a human has to unblock it. Default 5. |
+| `budgets.max_revisions_per_run` | `3` | How many times the AI may run `aidlc.py revise` in one run to reopen an earlier stage (for example IMPLEMENT finds the plan missed a file). One more makes the run **BLOCKED**; `unblock` resets the count. Reopening a stage behind an approved gate removes that approval, so a human approves it again. Not set in this demo, so the default applies. |
 | `limits.max_files_changed` | `30` | The most files a run may change, not counting its own record files. More is a `max-files` violation. |
 | `limits.max_lines_changed` | `3000` | The most lines a run may change, measured from `base_sha`. More is a `max-lines` violation. |
 | `limits.max_tasks` | `12` | The most tasks (T1, T2, …) one run's plan may have. Each task becomes its own tagged commit in IMPLEMENT. A bigger plan fails PLAN and has to be reworked, or the requirement split. Default 12. This is **not** a limit on how many requirements run at once. |
@@ -102,3 +108,18 @@ look. In short, the AI fills the sections, the engine checks they're there, and 
 
 `glab` is GitLab's tool. This repository is on GitHub, so open a pull request in the web UI instead, using
 `.aidlc/records/<ID>/artifacts/mr.md` as the description.
+
+## Token usage (`usage`)
+
+The engine records how many AI tokens each run used, per stage. It reads the token counts the AI clients already keep on this machine: Claude Code (`~/.claude/projects/`), Gemini CLI (`~/.gemini/tmp/`), Copilot CLI (`~/.copilot/session-store.db`) and, optionally, a VS Code Copilot Chat OpenTelemetry file. Calls made while a run waits at a gate or is BLOCKED are not counted. No prompt, response or file content is copied. The totals are sealed into `.aidlc/records/<ID>/usage.json`. Usage tracking is reporting only: it never fails a stage.
+
+| Setting | Value | What it does |
+|---|---|---|
+| `usage.enabled` | `true` | `false` turns usage tracking off. |
+| `usage.currency` | `"USD"` | The currency of the fees below, for display. |
+| `usage.clients.<client>.plan` / `monthly_fee` | Claude Pro 20, Gemini free 0, Copilot Pro 10 | Your plan for each AI client. A run's spend is its share of the monthly fee: its weighted tokens divided by all weighted tokens used with that client on this machine that month. Spend is never stored; it is worked out when you ask. |
+| `usage.clients.copilot.premium_allowance` / `premium_overage_price` | `null` | Optional: the Copilot premium requests included each month, and the price of each extra one. |
+| `usage.share_weights` | input 1, cache_write 1.25, cache_read 0.1, output 5 | How much each kind of token counts when the fee is shared. |
+| `usage.copilot_otel_file` | `null` | Optional path to a VS Code Copilot Chat OpenTelemetry export, for Copilot Chat token counts. |
+
+See it with `python tools/aidlc/aidlc.py usage <ID>` (one run), `usage --all` (every run, live and sealed), `--refresh` (re-read an open run first), `--no-spend` (tokens only) or `--json`.

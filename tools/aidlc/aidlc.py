@@ -15,6 +15,7 @@ creative work in between. The engine never calls an LLM.
 Zero third-party dependencies. Python 3.9+. Works on Windows, macOS, Linux.
 
 AI-facing commands (print JSON):   next, complete, revise, check, log, trace, routes, status --json
+AI/human read-only report:         usage (token use per run and share of plan fees; see usage.py)
 Human-only commands (need a TTY):  approve, reject, reroute, unblock, unlock, halt, unhalt
 Hook / CI commands:                guard, hook-log, verify
 """
@@ -36,7 +37,19 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-ENGINE_VERSION = "1.2.0"
+
+def _load_usage():
+    """usage.py sits next to this file; load it by path so tests that load aidlc.py by path also work."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("aidlc_usage", Path(__file__).resolve().parent / "usage.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+usage = _load_usage()
+
+ENGINE_VERSION = "1.3.0"
 
 # Environment variables set by AI agent shells: Claude Code sets CLAUDECODE, Gemini CLI sets GEMINI_CLI
 # in run_shell_command. AIDLC_AGENT is for any other client (set it in the agent's terminal profile).
@@ -702,6 +715,67 @@ def check_source_drift(st: dict) -> Optional[str]:
 # ----------------------------------------------------------------------------
 # Command: next
 # ----------------------------------------------------------------------------
+# ----------------------------------------------------------------------------
+# Feature-branch naming (config: branch_template | branch_example | branch_prefix, branch_pattern,
+# branch_slug_max_length). {req} = requirement id, {slug} = requirement title in kebab-case.
+# ----------------------------------------------------------------------------
+ID_IN_BRANCH = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
+
+
+def template_from_example(example: str) -> str:
+    """'feature/MTSTOMARIO-00027/add-tab' -> 'feature/{req}/{slug}'."""
+    m = ID_IN_BRANCH.search(example)
+    if not m:
+        raise AidlcError(f"branch_example '{example}' contains no requirement id like ABC-123")
+    head, tail = example[:m.start()], example[m.end():]
+    if len(tail) > 1 and tail[0] in "/_-.":
+        tail = tail[0] + "{slug}"
+    return head + "{req}" + tail
+
+
+def branch_template(cfg: dict) -> str:
+    if cfg.get("branch_template"):
+        return cfg["branch_template"]
+    if cfg.get("branch_example"):
+        return template_from_example(cfg["branch_example"])
+    return cfg.get("branch_prefix", "aidlc/") + "{req}"
+
+
+def make_branch_name(cfg: dict, req: str, title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
+    slug = slug[:int(cfg.get("branch_slug_max_length", 40))].strip("-") or "change"
+    tpl = branch_template(cfg)
+    try:
+        name = tpl.format(req=req, slug=slug)
+    except (KeyError, IndexError, ValueError) as exc:
+        raise AidlcError(f"branch_template '{tpl}' is invalid ({exc}); use only {{req}} and {{slug}}")
+    pattern = cfg.get("branch_pattern")
+    if pattern and not re.fullmatch(pattern, name):
+        raise AidlcError(f"Branch name '{name}' does not match branch_pattern in .aidlc/config.json. "
+                         f"Fix branch_template / branch_example (or the requirement id).")
+    if not git_ok("check-ref-format", "--branch", name):
+        raise AidlcError(f"'{name}' is not a valid git branch name")
+    return name
+
+
+def req_from_branch(cfg: dict, branch: str):
+    """Requirement id for a feature branch, or None if the branch is not an AIDLC branch."""
+    parts = re.split(r"(\{req\}|\{slug\})", branch_template(cfg))
+
+    def rx(req_rx: str) -> str:
+        return "".join(req_rx if p == "{req}" else ".+" if p == "{slug}" else re.escape(p) for p in parts)
+
+    known = set()
+    for d in (runs_dir(), aidlc_dir() / "records"):
+        if d.exists():
+            known |= {p.name for p in d.iterdir() if p.is_dir()}
+    for k in sorted(known, key=len, reverse=True):
+        if re.fullmatch(rx(re.escape(k)), branch):
+            return k
+    m = re.fullmatch(rx(r"(?P<req>" + ID_IN_BRANCH.pattern + ")"), branch)
+    return m.group("req") if m else None
+
+
 def init_run(req: str, args) -> dict:
     cfg = config()
     if not re.match(cfg.get("id_pattern", r"^[A-Za-z0-9-]+$"), req):
@@ -717,7 +791,7 @@ def init_run(req: str, args) -> dict:
         raise AidlcError("Working tree has uncommitted changes. Commit or stash before starting a run.")
     if not git_ok("rev-parse", "--verify", base):
         raise AidlcError(f"Base branch '{base}' not found")
-    branch = cfg.get("branch_prefix", "aidlc/") + req
+    branch = make_branch_name(cfg, req, str(source.get("title") or ""))
     if git_ok("rev-parse", "--verify", branch):
         git("checkout", branch)
     else:
@@ -966,10 +1040,36 @@ def seal(st: dict, args) -> str:
     for f in (run_dir(req) / "artifacts").iterdir():
         if f.is_file():
             shutil.copy2(f, dest / "artifacts" / f.name)
-    git("add", "-f", rel(dest))
-    git("commit", "-m", f"[{req}] AIDLC sealed record\n\nGenerated by aidlc.py {ENGINE_VERSION}. "
-                        f"Initiated by {ai_actor(args)}.")
+    calls = usage.load_calls(run_dir(req) / "usage.jsonl")
+    if calls:  # token facts only; spend is derived later by 'aidlc.py usage'
+        shutil.copy2(run_dir(req) / "usage.jsonl", dest / "usage.jsonl")
+        write_json_atomic(dest / "usage.json", {"req": req, "engine": ENGINE_VERSION, "sealed_at": now(),
+                                                **usage.summary(calls)})
+    if config().get("commit_record", True):
+        git("add", "-f", rel(dest))
+        git("commit", "-m", f"[{req}] AIDLC sealed record\n\nGenerated by aidlc.py {ENGINE_VERSION}. "
+                            f"Initiated by {ai_actor(args)}.")
     return head_sha()
+
+
+def usage_config() -> dict:
+    return config().get("usage") or {}
+
+
+def record_usage(req: str, stage: str) -> Optional[dict]:
+    """Pull the AI clients' token counts into runs/<ID>/usage.jsonl and log a per-stage summary.
+    Never fails the stage: usage tracking is reporting, not a gate."""
+    cfg = usage_config()
+    if cfg.get("enabled", True) is False:
+        return None
+    try:
+        res = usage.collect(run_dir(req), root(), cfg)
+        mine = [c for c in usage.load_calls(run_dir(req) / "usage.jsonl") if c.get("stage") == stage]
+        audit(req, "engine", "usage.summary", stage=stage, **usage.totals(mine).get("total", dict(usage.EMPTY)),
+              **({"errors": res["errors"]} if res["errors"] else {}))
+        return res
+    except Exception as exc:  # noqa: BLE001 - reporting must never block the workflow
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def cmd_complete(args) -> int:
@@ -1010,6 +1110,7 @@ def cmd_complete(args) -> int:
     st["attempts"].pop(stage, None)
     audit(req, ai_actor(args), "stage.complete", stage=stage, output=OUTPUTS[stage],
           sha256=st["artifacts"][stage]["sha256"], head=st["artifacts"][stage].get("head"))
+    record_usage(req, stage)
     advance(st)
 
     if st["stage"] == "DONE":
@@ -1333,6 +1434,71 @@ def cmd_status(args) -> int:
     return 0
 
 
+def run_usage_calls(req: str, refresh: bool) -> list[dict]:
+    """Live run file if the run is on this machine, else the sealed record."""
+    live = run_dir(req) / "usage.jsonl"
+    st = read_json(run_dir(req) / "state.json")
+    if refresh and st and st.get("status") != "DONE":
+        usage.collect(run_dir(req), root(), usage_config())
+    return usage.load_calls(live if live.exists() else records_dir(req) / "usage.jsonl")
+
+
+def cmd_usage(args) -> int:
+    if not args.req and not args.all:
+        raise AidlcError("Give a requirement ID or --all.")
+    cfg = usage_config()
+    if args.all:
+        found = set()
+        for base in (runs_dir(), aidlc_dir() / "records"):
+            if base.exists():
+                found |= {p.name for p in base.iterdir() if p.is_dir()}
+        reqs = sorted(found)
+    else:
+        reqs = [args.req]
+    cache = runs_dir() / ".usage-months.json"
+    report = []
+    for r in reqs:
+        calls = run_usage_calls(r, args.refresh)
+        if args.all and not calls:
+            continue
+        entry = {"req": r, **usage.summary(calls)}
+        if not args.no_spend:
+            entry["spend"] = usage.spend(calls, cfg, cache)
+        report.append(entry)
+    if args.json:
+        return emit({"ok": True, "runs": report})
+    cols = ("calls", "input", "cache_write", "cache_read", "output")
+
+    def line(label: str, t: dict) -> str:
+        return f"  {label:<34}" + "".join(f"{t.get(c, 0):>13,}" for c in cols)
+
+    if not report:
+        print("No token usage recorded yet.")
+    for e in report:
+        sp = e.get("spend")
+        money = "" if not sp else f"   spend {sp['total']:.2f} {sp['currency']}" + (" (provisional)" if sp["provisional"] else "")
+        if args.all:
+            print(f"{e['req']:<10} calls {e['total']['calls']:>6,}   output {e['total']['output']:>11,}{money}")
+            continue
+        print(f"{e['req']}  token usage" + money)
+        print(f"  {'':<34}" + "".join(f"{c:>13}" for c in cols))
+        for k, t in e["by_stage"].items():
+            print(line(k, t))
+        print("  by client / model")
+        for k, t in e["by_client_model"].items():
+            print(line(k, t))
+        print(line("TOTAL", e["total"]))
+        for row in (sp or {}).get("rows", []):
+            fee = "fee not set" if row["monthly_fee"] is None else f"{row['plan_share']:.2f} of {row['monthly_fee']}"
+            over = f" + overage {row['premium_overage']:.2f}" if row.get("premium_overage") else ""
+            prem = f", premium requests {row['premium_requests']}" if row.get("premium_requests") else ""
+            print(f"  spend {row['client']:<12} {row['month']}  share {row['share_of_month']:.2%}  "
+                  f"{fee}{over}{prem}" + ("  (provisional)" if row["provisional"] else ""))
+        for n in (sp or {}).get("notes", []):
+            print(f"  note: {n}")
+    return 0
+
+
 def cmd_routes(args) -> int:
     out = {}
     for name, prof in profiles().items():
@@ -1570,12 +1736,11 @@ def verify_record(req: str, base_ref: str) -> list[str]:
 def cmd_verify(args) -> int:
     cfg = config()
     branch = args.branch or current_branch()
-    prefix = cfg.get("branch_prefix", "aidlc/")
     base_ref = args.base or cfg.get("base_branch", "main")
-    if not branch.startswith(prefix):
+    req = req_from_branch(cfg, branch)
+    if not req:
         print(f"verify: {branch} is not an AIDLC branch - nothing to verify.")
         return 0
-    req = branch[len(prefix):]
     if records_dir(req).exists():
         errors = verify_record(req, base_ref)
         scope = "sealed record"
@@ -1647,6 +1812,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("profile", help="a route name from .aidlc/config.json profiles, e.g. full | quick")
     s.add_argument("--reason", default="")
     s.set_defaults(fn=cmd_reroute)
+    s = sub.add_parser("usage", help="[AI/human] token usage per run and its share of the plan fees")
+    s.add_argument("req", nargs="?")
+    s.add_argument("--all", action="store_true", help="one line per run, live and sealed")
+    s.add_argument("--refresh", action="store_true", help="re-read the clients' records for an open run first")
+    s.add_argument("--no-spend", action="store_true", help="tokens only; skip the machine-wide month scan")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_usage)
     s = sub.add_parser("routes", help="[AI/human] list the routes (profiles) defined in config.json")
     s.set_defaults(fn=cmd_routes)
     s = sub.add_parser("trace", help="[AI/human] read-only AC > task > commit > test-report traceability")
