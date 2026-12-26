@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "engine": "1.3.0",
+  "req_id": "LT-009",
+  "title": "Say \"company public holiday\" instead of \"public holiday",
+  "source": {
+    "type": "file",
+    "path": "requirements/LT-009.md",
+    "title": "Say \"company public holiday\" instead of \"public holiday",
+    "depends_on": [
+      "LT-006"
+    ],
+    "profile": "quick",
+    "sha256": "sha256:9cd1886c49136416830a8826a1f68b72854520eae6602c10ddc9fe6bdeeaab3c"
+  },
+  "depends_on": [
+    "LT-006"
+  ],
+  "branch": "aidlc/LT-009",
+  "base_branch": "main",
+  "base_sha": "4ae5031add9bea2fee925d36c66ae2f76322b8f1",
+  "profile": "quick",
+  "stages": [
+    "ANALYZE",
+    "PLAN",
+    "IMPLEMENT",
+    "TEST",
+    "REVIEW",
+    "G3",
+    "MR",
+    "DONE"
+  ],
+  "stage": "DONE",
+  "status": "DONE",
+  "created_at": "2026-12-26T15:01:38Z",
+  "attempts": {},
+  "artifacts": {
+    "INTAKE": {
+      "path": "requirement.md",
+      "sha256": "sha256:f0cdf000e0b06a85956fa150a714b832ca2395fd86f94ce3de1113b98927a9be"
+    },
+    "ANALYZE": {
+      "path": "spec.md",
+      "sha256": "sha256:936c82c4bcb7ee493fb1cbf95b09458a4c919585556a88d03a1b774ee4639d4b"
+    },
+    "PLAN": {
+      "path": "plan.md",
+      "sha256": "sha256:787d9a63ccdf91be4fe35d60bfa8b2930db69d58e26b42f338bf6dfd70382c33"
+    },
+    "IMPLEMENT": {
+      "path": "implementation-notes.md",
+      "sha256": "sha256:ea8ed9d1ba2dd0ab1d674d4a317c6d95daaf334aa44736e41f7c9fc6079f3bae",
+      "head": "215c697dab3983d6f3d0b997f9c34b3e53578b73"
+    },
+    "TEST": {
+      "path": "test-report.md",
+      "sha256": "sha256:cc6ea088d298b9264b56ba9398bd4cf0050ff99019bf9f209d5b28ac611841d6",
+      "head": "215c697dab3983d6f3d0b997f9c34b3e53578b73"
+    },
+    "REVIEW": {
+      "path": "review.md",
+      "sha256": "sha256:9d8777587a2ae8a3643aa9f39a533d0820e49ee118eeef47d570052debd4bd5b",
+      "head": "215c697dab3983d6f3d0b997f9c34b3e53578b73"
+    },
+    "MR": {
+      "path": "mr.md",
+      "sha256": "sha256:39eb9df3e798656570a3aba1fc107249c6a971cf760a5a98ae6c93ba64fcb97d"
+    }
+  },
+  "updated_at": "2026-12-26T15:08:30Z",
+  "last_test": {
+    "command": "dotnet test app/LeaveTracker.sln",
+    "exit_code": 0,
+    "at": "2026-12-26T15:05:58Z",
+    "log_sha256": "sha256:4d1461e2844a3813a03b53ef9c420128b1dbecb484cf7e5d0ac232cbb10726b6"
+  },
+  "completed_at": "2026-12-26T15:08:30Z"
+}
