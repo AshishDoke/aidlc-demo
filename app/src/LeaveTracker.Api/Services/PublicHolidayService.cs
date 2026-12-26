@@ -15,7 +15,7 @@ public sealed class PublicHolidayService(LeaveDbContext db, TimeProvider? clock 
 {
     public const int NameMaxLength = 500;
 
-    public const string OnlyManagersMessage = "Only managers can change the list of public holidays.";
+    public const string OnlyManagersMessage = "Only managers can change the list of company public holidays.";
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -74,7 +74,7 @@ public sealed class PublicHolidayService(LeaveDbContext db, TimeProvider? clock 
 
     private async Task<PublicHoliday> FindAsync(int id, CancellationToken ct) =>
         await db.PublicHolidays.SingleOrDefaultAsync(h => h.Id == id, ct)
-        ?? throw new RuleViolationException("id", $"No public holiday with id {id}.", RuleKind.NotFound);
+        ?? throw new RuleViolationException("id", $"No company public holiday with id {id}.", RuleKind.NotFound);
 
     /// <summary>Checks every rule and reports all broken ones together. Returns the date and the trimmed name.</summary>
     private async Task<(DateOnly Date, string Name)> ValidateAsync(HolidayInput input, PublicHoliday? existing, CancellationToken ct)
@@ -84,7 +84,7 @@ public sealed class PublicHolidayService(LeaveDbContext db, TimeProvider? clock 
         var name = input.Name?.Trim() ?? string.Empty;
         if (name.Length == 0)
         {
-            errors.Add("name", "A public holiday needs a name.");
+            errors.Add("name", "A company public holiday needs a name.");
         }
         else if (name.Length > NameMaxLength)
         {
@@ -103,7 +103,7 @@ public sealed class PublicHolidayService(LeaveDbContext db, TimeProvider? clock 
             {
                 errors.Add(
                     "date",
-                    $"A public holiday can't {(existing is null ? "be added" : "be moved")} in the past. " +
+                    $"A company public holiday can't {(existing is null ? "be added" : "be moved")} in the past. " +
                     $"{date:yyyy-MM-dd} is before today ({today:yyyy-MM-dd}).");
             }
 
@@ -140,5 +140,5 @@ public sealed class PublicHolidayService(LeaveDbContext db, TimeProvider? clock 
         }
     }
 
-    private static string AlreadyAHoliday(DateOnly date, string name) => $"{date:yyyy-MM-dd} is already a public holiday ({name}).";
+    private static string AlreadyAHoliday(DateOnly date, string name) => $"{date:yyyy-MM-dd} is already a company public holiday ({name}).";
 }

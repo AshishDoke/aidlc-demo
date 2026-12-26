@@ -203,7 +203,7 @@ public sealed class LeaveRequestService(LeaveDbContext db, TimeProvider? clock =
         if (workingDays == 0)
         {
             var which = first == last ? $"{first:yyyy-MM-dd} is not a working day." : $"{first:yyyy-MM-dd} to {last:yyyy-MM-dd} has no working days.";
-            errors.Add("firstDay", $"A request that falls only on weekends or public holidays isn't allowed. {which}");
+            errors.Add("firstDay", $"A request that falls only on weekends or company public holidays isn't allowed. {which}");
         }
     }
 
