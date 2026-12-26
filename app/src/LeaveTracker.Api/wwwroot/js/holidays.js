@@ -1,4 +1,4 @@
-// Public holidays (LT-006): the "Upcoming public holidays" card on the employee page, and the holiday list and form on the
+// Company public holidays (LT-006): the "Upcoming company public holidays" card on the employee page, and the holiday list and form on the
 // manager page. The API checks every rule; these pages only show what it says. Names are set with textContent, so they can
 // never inject markup.
 
@@ -13,7 +13,7 @@ export function holidayText(holiday) {
 }
 
 /**
- * Fills the employee page's "Upcoming public holidays" card. Works before anyone has picked who they are (spec Q13).
+ * Fills the employee page's "Upcoming company public holidays" card. Works before anyone has picked who they are (spec Q13).
  * Expects #holiday-list, #no-holidays and #holidays-error on the page.
  */
 export async function showUpcoming() {
@@ -36,13 +36,13 @@ export async function showUpcoming() {
   } catch (e) {
     list.hidden = true;
     none.hidden = true;
-    error.textContent = `The public holidays could not be loaded. ${e instanceof ApiError ? e.message : NETWORK_MESSAGE}`;
+    error.textContent = `The company public holidays could not be loaded. ${e instanceof ApiError ? e.message : NETWORK_MESSAGE}`;
     error.hidden = false;
   }
 }
 
 /**
- * The manager page's "Public holidays" card: every holiday soonest first (spec Q10), with Change and Remove on each row, and one
+ * The manager page's "Company public holidays" card: every holiday soonest first (spec Q10), with Change and Remove on each row, and one
  * form that adds a holiday or saves a change. Removing happens straight away with a confirmation (spec Q11).
  * @param {() => number|null} getEmployeeId Who is acting (sent as X-Employee-Id).
  * @returns {{ refresh: () => Promise<void>, reset: () => void }}
@@ -84,7 +84,7 @@ export function initManagerHolidays(getEmployeeId) {
   function resetForm() {
     editing = null;
     form.reset();
-    title.textContent = 'Add a public holiday';
+    title.textContent = 'Add a company public holiday';
     save.textContent = 'Add holiday';
     cancel.hidden = true;
   }
@@ -134,7 +134,7 @@ export function initManagerHolidays(getEmployeeId) {
       empty.hidden = holidays.length !== 0;
     } catch (e) {
       if (token === listToken) {
-        setText(error, `The public holidays could not be loaded. ${e instanceof ApiError ? e.message : NETWORK_MESSAGE}`);
+        setText(error, `The company public holidays could not be loaded. ${e instanceof ApiError ? e.message : NETWORK_MESSAGE}`);
       }
     }
   }

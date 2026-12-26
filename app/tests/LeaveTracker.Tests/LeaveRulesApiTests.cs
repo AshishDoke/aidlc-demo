@@ -151,7 +151,7 @@ public class LeaveRulesApiTests
 
         await AssertRefusedAsync(factory, Alex, result, before);
         Assert.Equal(
-            $"A request that falls only on weekends or public holidays isn't allowed. {which}",
+            $"A request that falls only on weekends or company public holidays isn't allowed. {which}",
             Assert.Single(Errors(result.Body, "firstDay")));
     }
 
@@ -210,7 +210,7 @@ public class LeaveRulesApiTests
         var messages = Errors(result.Body, "firstDay");
         Assert.Equal(2, messages.Length);
         Assert.Contains(messages, m => m.StartsWith("Leave can't start in the past"));
-        Assert.Contains(messages, m => m.StartsWith("A request that falls only on weekends or public holidays isn't allowed"));
+        Assert.Contains(messages, m => m.StartsWith("A request that falls only on weekends or company public holidays isn't allowed"));
     }
 
     private static async Task<int> CreatedIdAsync(TestAppFactory factory, string email, string firstDay, string lastDay)

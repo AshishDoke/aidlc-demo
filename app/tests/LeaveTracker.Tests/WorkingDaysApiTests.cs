@@ -108,7 +108,7 @@ public class WorkingDaysApiTests
 
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Equal(
-            $"A request that falls only on weekends or public holidays isn't allowed. {which}",
+            $"A request that falls only on weekends or company public holidays isn't allowed. {which}",
             Assert.Single(Errors(body, "firstDay")));
         Assert.Equal(before, await MyRequestCountAsync(factory));
     }

@@ -265,7 +265,7 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
         }
     }
 
-    // LT-006 AC1/AC2: a "Public holidays" card, hidden until a manager is picked, listing Date and Name with Change and Remove,
+    // LT-006 AC1/AC2: a "Company public holidays" card, hidden until a manager is picked, listing Date and Name with Change and Remove,
     // and one labelled form whose Date and Name fields have error slots. Confirmations are polite, refusals are alerts.
     [Fact]
     public async Task Holiday_card_is_hidden_by_default_and_has_list_and_form()
@@ -292,6 +292,22 @@ public class ManagerPageTests : IClassFixture<ManagerPageTests.Host>
         Assert.Contains("role=\"status\"", status);
         Assert.Contains("aria-live=\"polite\"", status);
         Assert.Contains("role=\"alert\"", TagWithId(html, "holiday-error"));
+    }
+
+    // LT-009 AC2: the card says "company public holiday" in its heading, empty text, table caption and form title, and the
+    // script puts the same form title back after a change.
+    [Fact]
+    public async Task Holiday_card_says_company_public_holiday()
+    {
+        var html = await PageAsync();
+
+        Assert.Contains("<h2 id=\"holiday-heading\">Company public holidays</h2>", html);
+        Assert.Contains("There are no company public holidays yet. Add one below.", html);
+        Assert.Contains(">All company public holidays, soonest first</caption>", html);
+        Assert.Contains("<h3 id=\"holiday-form-title\" class=\"form-title\">Add a company public holiday</h3>", html);
+
+        var js = await GetTextAsync("/js/holidays.js");
+        Assert.Contains("title.textContent = 'Add a company public holiday';", js);
     }
 
     // LT-006 AC1–AC5: the card is shown only for managers, and uses the holiday routes with the picked person's id.

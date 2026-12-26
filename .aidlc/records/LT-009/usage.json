@@ -1,0 +1,84 @@
+{
+  "req": "LT-009",
+  "engine": "1.3.0",
+  "sealed_at": "2026-12-26T15:08:30Z",
+  "total": {
+    "calls": 18,
+    "input": 38,
+    "cache_write": 64200,
+    "cache_read": 2153653,
+    "output": 17690,
+    "reasoning": 1279
+  },
+  "by_stage": {
+    "ANALYZE": {
+      "calls": 4,
+      "input": 8,
+      "cache_write": 20724,
+      "cache_read": 362447,
+      "output": 4263,
+      "reasoning": 127
+    },
+    "PLAN": {
+      "calls": 2,
+      "input": 4,
+      "cache_write": 8885,
+      "cache_read": 207077,
+      "output": 2409,
+      "reasoning": 264
+    },
+    "IMPLEMENT": {
+      "calls": 6,
+      "input": 12,
+      "cache_write": 22979,
+      "cache_read": 735577,
+      "output": 6778,
+      "reasoning": 772
+    },
+    "TEST": {
+      "calls": 1,
+      "input": 2,
+      "cache_write": 4594,
+      "cache_read": 134150,
+      "output": 479,
+      "reasoning": 0
+    },
+    "REVIEW": {
+      "calls": 3,
+      "input": 6,
+      "cache_write": 5089,
+      "cache_read": 420915,
+      "output": 2303,
+      "reasoning": 116
+    },
+    "G3": {
+      "calls": 1,
+      "input": 4,
+      "cache_write": 565,
+      "cache_read": 146461,
+      "output": 201,
+      "reasoning": 0
+    },
+    "MR": {
+      "calls": 1,
+      "input": 2,
+      "cache_write": 1364,
+      "cache_read": 147026,
+      "output": 1257,
+      "reasoning": 0
+    }
+  },
+  "by_client_model": {
+    "claude-code | claude-opus-5-6": {
+      "calls": 18,
+      "input": 38,
+      "cache_write": 64200,
+      "cache_read": 2153653,
+      "output": 17690,
+      "reasoning": 1279
+    }
+  },
+  "months": [
+    "2026-12"
+  ]
+}

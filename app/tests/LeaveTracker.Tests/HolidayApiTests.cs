@@ -107,7 +107,7 @@ public class HolidayApiTests
         var (delete, _) = await SendAsync(maya, HttpMethod.Delete, "/api/holidays/999");
 
         Assert.Equal(HttpStatusCode.NotFound, put);
-        Assert.Equal("No public holiday with id 999.", putBody.GetProperty("detail").GetString());
+        Assert.Equal("No company public holiday with id 999.", putBody.GetProperty("detail").GetString());
         Assert.Equal(HttpStatusCode.NotFound, delete);
     }
 
@@ -130,7 +130,7 @@ public class HolidayApiTests
         Assert.All(attempts, a =>
         {
             Assert.Equal(HttpStatusCode.Forbidden, a.Status);
-            Assert.Equal(PublicHolidayService.OnlyManagersMessage, a.Body.GetProperty("detail").GetString());
+            Assert.Equal("Only managers can change the list of company public holidays.", a.Body.GetProperty("detail").GetString());
         });
         Assert.Equal(new[] { ("2026-12-25", "Christmas Day") }, await ListAsync(alex, "/api/holidays"));
     }
@@ -161,9 +161,9 @@ public class HolidayApiTests
         var (moved, movedBody) = await SendAsync(maya, HttpMethod.Put, $"/api/holidays/{boxing}", new { date = "2026-12-25", name = "Boxing Day" });
 
         Assert.Equal(HttpStatusCode.BadRequest, added);
-        Assert.Equal("2026-12-25 is already a public holiday (Christmas Day).", Assert.Single(Errors(addedBody, "date")));
+        Assert.Equal("2026-12-25 is already a company public holiday (Christmas Day).", Assert.Single(Errors(addedBody, "date")));
         Assert.Equal(HttpStatusCode.BadRequest, moved);
-        Assert.Equal("2026-12-25 is already a public holiday (Christmas Day).", Assert.Single(Errors(movedBody, "date")));
+        Assert.Equal("2026-12-25 is already a company public holiday (Christmas Day).", Assert.Single(Errors(movedBody, "date")));
         Assert.Equal(
             new[] { ("2026-12-25", "Christmas Day"), ("2026-12-26", "Boxing Day") },
             await ListAsync(maya, "/api/holidays"));
@@ -194,7 +194,7 @@ public class HolidayApiTests
         var (status, body) = await SendAsync(maya, HttpMethod.Post, "/api/holidays", new { date = "2026-12-25", name });
 
         Assert.Equal(HttpStatusCode.BadRequest, status);
-        Assert.Equal("A public holiday needs a name.", Assert.Single(Errors(body, "name")));
+        Assert.Equal("A company public holiday needs a name.", Assert.Single(Errors(body, "name")));
         Assert.Empty(await ListAsync(maya, "/api/holidays"));
     }
 
@@ -223,7 +223,7 @@ public class HolidayApiTests
 
         Assert.Equal(HttpStatusCode.BadRequest, past);
         Assert.Equal(
-            "A public holiday can't be added in the past. 2026-11-30 is before today (2026-12-01).",
+            "A company public holiday can't be added in the past. 2026-11-30 is before today (2026-12-01).",
             Assert.Single(Errors(pastBody, "date")));
         Assert.Equal(HttpStatusCode.Created, today);
     }
@@ -260,7 +260,7 @@ public class HolidayApiTests
         Assert.Equal(HttpStatusCode.OK, renamed);
         Assert.Equal(HttpStatusCode.BadRequest, moved);
         Assert.Equal(
-            "A public holiday can't be moved in the past. 2026-12-09 is before today (2026-12-10).",
+            "A company public holiday can't be moved in the past. 2026-12-09 is before today (2026-12-10).",
             Assert.Single(Errors(movedBody, "date")));
         Assert.Equal(HttpStatusCode.NoContent, removed);
         Assert.Equal(new[] { ("2026-12-25", "Christmas Day") }, await ListAsync(maya, "/api/holidays"));
@@ -313,7 +313,7 @@ public class HolidayApiTests
             var service = new PublicHolidayService(db, factory.Clock);
             var ex = await Assert.ThrowsAsync<RuleViolationException>(() =>
                 service.AddAsync(mayaId, new HolidayInput(new DateOnly(2026, 12, 25), "Again")));
-            Assert.Equal("2026-12-25 is already a public holiday (Christmas Day).", Assert.Single(ex.Errors["date"]));
+            Assert.Equal("2026-12-25 is already a company public holiday (Christmas Day).", Assert.Single(ex.Errors["date"]));
         }
 
         await using (var db = factory.CreateDbContext())
