@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LeaveTracker.Tests;
 
@@ -16,9 +18,14 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
         public void Dispose() => Factory.Dispose();
     }
 
+    private readonly Host _host;
     private readonly HttpClient _client;
 
-    public EmployeePageTests(Host host) => _client = host.Factory.CreateClient();
+    public EmployeePageTests(Host host)
+    {
+        _host = host;
+        _client = host.Factory.CreateClient();
+    }
 
     private async Task<string> GetTextAsync(string path)
     {
@@ -216,16 +223,16 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
         }
     }
 
-    // LT-006 AC1/AC6: an "Upcoming public holidays" card, filled from the upcoming route without needing a picked person,
+    // LT-006 AC1/AC6, LT-009 AC1: an "Upcoming company public holidays" card, filled from the upcoming route without needing a picked person,
     // with an empty-state text and an error slot. LT-006 AC3: no way to change the holiday list on this page.
     [Fact]
     public async Task Page_has_upcoming_public_holidays_card()
     {
         var html = await PageAsync();
 
-        Assert.Contains("<h2 id=\"holidays-heading\">Upcoming public holidays</h2>", html);
+        Assert.Contains("<h2 id=\"holidays-heading\">Upcoming company public holidays</h2>", html);
         Assert.Contains(" hidden", TagWithId(html, "holiday-list"));
-        Assert.Contains("There are no upcoming public holidays.", html);
+        Assert.Contains("There are no upcoming company public holidays.", html);
         Assert.Contains("role=\"alert\"", TagWithId(html, "holidays-error"));
         Assert.DoesNotContain("holiday-form", html);
 
@@ -236,6 +243,27 @@ public class EmployeePageTests : IClassFixture<EmployeePageTests.Host>
         var holidays = await GetTextAsync("/js/holidays.js");
         Assert.Contains("'/api/holidays/upcoming'", holidays);
         Assert.Contains("item.textContent = holidayText(h)", holidays);
+    }
+
+    // LT-009 AC5: both "could not be loaded" messages use the new wording, and nothing served to the browser still says
+    // "public holiday" without "company" in front.
+    [Fact]
+    public async Task No_page_or_script_says_public_holiday_without_company()
+    {
+        var holidays = await GetTextAsync("/js/holidays.js");
+        Assert.Equal(2, Regex.Matches(holidays, "`The company public holidays could not be loaded\\. ").Count);
+
+        var root = _host.Factory.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
+        var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .Where(f => Path.GetExtension(f) is ".html" or ".js")
+            .ToList();
+        Assert.Contains(files, f => Path.GetFileName(f) == "index.html");
+        Assert.Contains(files, f => Path.GetFileName(f) == "manager.html");
+        Assert.Contains(files, f => Path.GetFileName(f) == "holidays.js");
+        foreach (var file in files)
+        {
+            Assert.DoesNotMatch("(?i)(?<!company\\s+)public\\s+holiday", await File.ReadAllTextAsync(file));
+        }
     }
 
     // LT-006: holiday dates are shown with their weekday, worked out without a time-zone shift.
